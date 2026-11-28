@@ -12,12 +12,6 @@ enum Peran: string
     case Resepsionis = 'resepsionis';
     case Tamu = 'tamu';
 
-    /** Peran yang boleh masuk panel admin. */
-    public static function staf(): array
-    {
-        return [self::Admin, self::Resepsionis];
-    }
-
     public function label(): string
     {
         return match ($this) {
@@ -29,9 +23,11 @@ enum Peran: string
 
     /**
      * Peran petugas hotel (boleh masuk panel admin).
+     *
+     * @return list<self>
      */
-    public function adalahStaf(): bool
+    public static function staf(): array
     {
-        return in_array($this, self::staf(), true);
+        return [self::Admin, self::Resepsionis];
     }
 }
