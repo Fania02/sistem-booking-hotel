@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BookingController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\FasilitasController;
+use App\Http\Controllers\Api\V1\InfoPembayaranController;
 use App\Http\Controllers\Api\V1\KamarController;
 use App\Http\Controllers\Api\V1\PembatalanController;
 use App\Http\Controllers\Api\V1\PembayaranController;
@@ -23,10 +24,10 @@ use Illuminate\Support\Facades\Route;
 | domain yang sama. Frontend wajib mengirim header X-CSRF-TOKEN (lihat resources/js/lib/api.js).
 |
 | Hak akses:
-|   publik          : tipe kamar, cek kamar kosong, booking tamu, login, registrasi
+|   publik          : tipe kamar, fasilitas, cek kamar kosong, cek booking, info pembayaran, login, registrasi
 |   login (semua)   : /auth/me, /auth/logout
 |   admin+resepsionis: lihat kamar, kelola tamu & reservasi, ubah status
-|   tamu             : /saya/* (riwayat, bayar, ajukan pembatalan)
+|   tamu             : booking, /saya/* (riwayat, bayar, ajukan pembatalan)
 |   admin saja      : kamar/tipe kamar/fasilitas (tambah-ubah-hapus), akun petugas, hapus tamu & reservasi
 */
 $staf = 'peran:'.implode(',', array_map(fn (Peran $p) => $p->value, Peran::staf()));
@@ -38,8 +39,8 @@ Route::prefix('v1')->name('api.v1.')->middleware('web')->group(function () use (
     Route::get('fasilitas', [FasilitasController::class, 'index'])->name('fasilitas.index');
     Route::get('kamar/tersedia', [KamarController::class, 'tersedia'])->name('kamar.tersedia');
 
-    Route::post('booking', [BookingController::class, 'store'])->middleware('throttle:20,1')->name('booking.store');
     Route::get('booking/{kode}', [BookingController::class, 'show'])->middleware('throttle:20,1')->name('booking.show');
+    Route::get('info-pembayaran', InfoPembayaranController::class)->name('info-pembayaran');
 
     Route::post('auth/registrasi', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('auth.registrasi');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
@@ -51,6 +52,9 @@ Route::prefix('v1')->name('api.v1.')->middleware('web')->group(function () use (
     });
 
     // --- Tamu ---
+    // Booking wajib login sebagai tamu; data pemesan diambil dari akun.
+    Route::post('booking', [BookingController::class, 'store'])->middleware(['auth', 'peran:tamu', 'throttle:20,1'])->name('booking.store');
+
     Route::middleware(['auth', 'peran:tamu'])->prefix('saya')->name('saya.')->group(function (): void {
         Route::get('reservasi', [SayaController::class, 'reservasi'])->name('reservasi');
         Route::post('reservasi/{reservasi}/pembayaran', [SayaController::class, 'bayar'])->middleware('throttle:20,1')->name('bayar');
