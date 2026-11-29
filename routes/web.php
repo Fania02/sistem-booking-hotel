@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Peran;
+use App\Http\Controllers\KuitansiController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'landing')->name('beranda');
@@ -38,3 +39,9 @@ Route::prefix('admin')->name('admin.')
 
 // Kelola akun: khusus admin (resepsionis tidak boleh)
 Route::view('admin/pengguna', 'admin.pengguna')->middleware(['auth', 'peran:admin'])->name('admin.pengguna');
+
+/*
+| Kuitansi pembayaran yang sudah diterima: untuk tamu pemiliknya dan petugas.
+| Halaman siap cetak; tamu bisa menyimpannya sebagai PDF lewat dialog cetak browser.
+*/
+Route::get('kuitansi/{pembayaran}', KuitansiController::class)->middleware('auth')->name('kuitansi');
