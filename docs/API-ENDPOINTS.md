@@ -10,8 +10,8 @@ Tanpa header itu, request POST/PUT/DELETE dibalas **419**. Tanpa login dibalas *
 
 | Peran | Akses |
 |---|---|
-| Publik (tanpa login) | `GET /tipe-kamar`, `GET /kamar/tersedia`, `POST /booking`, `GET /booking/{kode}?nik=`, login, registrasi |
-| Tamu (login) | `/auth/me`, `/auth/logout`, `/saya/*`: riwayat reservasi sendiri, bayar dengan bukti transfer/QRIS, ajukan pembatalan |
+| Publik (tanpa login) | `GET /tipe-kamar`, `GET /fasilitas`, `GET /kamar/tersedia`, `GET /booking/{kode}?nik=`, `GET /info-pembayaran`, login, registrasi |
+| Tamu (login) | `/auth/me`, `/auth/logout`, `POST /booking`, `/saya/*`: riwayat reservasi sendiri, bayar dengan bukti transfer/QRIS, ajukan pembatalan |
 | Resepsionis | `/auth/me`, `/auth/logout` + lihat kamar, kelola tamu dan reservasi, ubah status (check-in/out, batal), catat dan verifikasi pembayaran, proses pembatalan, dashboard (tanpa pendapatan) |
 | Admin | Semua akses resepsionis + tambah/ubah/hapus kamar, kelola tipe kamar, fasilitas, dan akun petugas (`/pengguna`), hapus tamu dan reservasi, pendapatan di dashboard |
 
@@ -25,15 +25,21 @@ Akun contoh dari seeder (password semuanya `password`): `admin@royalhotel.test`,
 | POST | /auth/logout | Mengakhiri sesi (204) |
 | GET | /auth/me | Akun yang sedang login |
 
-## Booking publik (tanpa login)
+## Booking (wajib login sebagai tamu)
 | Method | URL | Keterangan |
 |---|---|---|
-| POST | /booking | `nama`, `nik`, `no_hp`, `alamat` (opsional), `tgl_checkin`, `tgl_checkout`, `kamar_ids`. Tamu dicari lewat NIK (data lama tidak ditimpa), reservasi dibuat berstatus menunggu, sumber online. Balasan hanya ringkasan (tanpa data tamu) |
-| GET | /booking/{kode}?nik= | Cek reservasi dengan kode booking + NIK pemesan (404 bila tidak cocok) |
+| POST | /booking | (tamu) `tgl_checkin`, `tgl_checkout`, `kamar_ids`. Data pemesan diambil dari data tamu yang terhubung ke akun; `nama`/`nik`/`tamu_id` di body diabaikan. Reservasi berstatus menunggu, sumber online. Belum login → **401** (arahkan ke `/masuk`), akun petugas → 403, akun tamu tanpa data tamu → 422 (`tamu`). Balasan hanya ringkasan (tanpa data tamu); detail lengkap ada di `GET /saya/reservasi` |
+| GET | /booking/{kode}?nik= | Publik. Cek reservasi dengan kode booking + NIK pemesan (404 bila tidak cocok) |
+
+## Info pembayaran (publik)
+`GET /info-pembayaran` → tujuan pembayaran untuk ditampilkan ke tamu:
+`contoh` (true bila datanya masih contoh), `qris` (`nama_merchant`, `gambar_url`; `gambar_url` null bila tidak ada), `rekening` (daftar `bank`, `nomor`, `atas_nama`), `petunjuk` (daftar kalimat).
+Isinya diatur di `config/pembayaran.php` (data contoh; ganti dengan rekening/QRIS hotel yang sebenarnya). QRIS dibatasi maksimal Rp10.000.000 per transaksi, jadi rekening bank tetap disediakan untuk nominal besar.
+Setelah membayar, tamu mengunggah bukti lewat `POST /saya/reservasi/{id}/pembayaran` (lihat bagian Pembayaran).
 
 ## Aturan NIK
 16 digit angka, 2 digit pertama kode provinsi yang valid (11-19, 21, 31-36, 51-53, 61-65, 71-76, 81-82, 91-96), dan unik.
-NIK tamu yang sudah dihapus tetap terpakai; booking atau registrasi dengan NIK itu memulihkan datanya.
+NIK tamu yang sudah dihapus tetap terpakai; registrasi dengan NIK itu memulihkan datanya.
 
 ## Kolom petugas
 `dibuat_oleh` (reservasi), `diproses_checkin_oleh`, `diproses_checkout_oleh`, dan `diproses_oleh` (pembatalan) diisi otomatis dari akun yang login.
@@ -75,6 +81,8 @@ Aturan: tidak bisa menurunkan peran akun sendiri, dan minimal satu admin harus t
 | POST | /reservasi/{id}/pembayaran | petugas | `jumlah_bayar`, `metode` (tunai/transfer/qris), `tgl_bayar`, `catatan`, `bukti_bayar` (opsional). Langsung berstatus `diterima` |
 | POST | /pembayaran/{id}/verifikasi | petugas | `status` = `diterima`/`ditolak`; `catatan` wajib bila ditolak |
 | POST | /saya/reservasi/{id}/pembayaran | tamu | **multipart/form-data**: `jumlah_bayar`, `metode` (transfer/qris), `bukti_bayar` (gambar jpg/png/webp, maks 2 MB, wajib). Status `menunggu_verifikasi` |
+
+**Kuitansi:** halaman web (bukan API) `GET /kuitansi/{id_pembayaran}` menampilkan kuitansi siap cetak untuk pembayaran berstatus `diterima`, dengan tombol "Cetak / Simpan PDF". Bisa dibuka tamu pemilik reservasi dan petugas; selain itu 404, belum login diarahkan ke `/masuk`. Frontend cukup memasang tautan `/kuitansi/{id}` (buka di tab baru) pada pembayaran yang `status.value` = `diterima`.
 
 `status_pembayaran` reservasi (belum_bayar/dp/lunas) dihitung otomatis dari pembayaran yang **diterima**. Jumlah tidak boleh melebihi sisa tagihan, dan reservasi batal/selesai tidak menerima pembayaran (422). `GET /reservasi/{id}` menyertakan `pembayaran`, `total_dibayar`, `sisa_tagihan`. URL bukti ada di `bukti_bayar_url` (jalankan `php artisan storage:link` sekali).
 

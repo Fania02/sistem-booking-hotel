@@ -1,96 +1,55 @@
 @extends('layouts.admin', ['menuAktif' => 'pengguna'])
 
-@section('title', 'Kelola Pengguna')
+@section('title', 'Pengguna')
 @section('judul-mobile', 'Pengguna')
-@section('page', 'pengguna')
+@section('page', 'admin-pengguna')
 
 @section('content')
-<div class="px-4 pb-16 pt-4 lg:px-8 lg:pt-8">
-    <div class="mb-6 flex items-start justify-between gap-3">
+<section class="px-4 pb-24 pt-4 lg:px-8 lg:pt-8">
+    <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="judul text-2xl lg:text-3xl">Kelola Pengguna</h1>
-            <p class="mt-1 text-xs text-redam">Lihat, ubah peran, dan kelola akun pengguna sistem.</p>
+            <p class="eyebrow">Akses</p>
+            <h1 class="judul mt-1 text-2xl lg:text-3xl">Kelola akun</h1>
+            <p class="mt-1 text-xs text-redam">Tambah petugas, ubah peran, atau atur ulang password.</p>
         </div>
-        <button type="button" id="tombol-tambah-user" class="btn-emas shrink-0">+ Pengguna Baru</button>
+        <button type="button" id="tombol-baru" class="btn-gelap">+ Akun baru</button>
     </div>
 
-    {{-- Cari --}}
-    <div class="mb-4 flex gap-3 flex-wrap">
-        <input type="search" id="cari-pengguna" class="input max-w-72" placeholder="Cari nama / email">
-        <select id="filter-peran" class="input max-w-40">
+    <div class="mt-5 flex flex-wrap gap-3">
+        <input id="cari" class="input max-w-xs" placeholder="Cari nama atau email">
+        <select id="filter-peran" class="input max-w-[11rem]">
             <option value="">Semua peran</option>
-            <option value="tamu">Tamu</option>
-            <option value="resepsionis">Resepsionis</option>
             <option value="admin">Admin</option>
+            <option value="resepsionis">Resepsionis</option>
+            <option value="tamu">Tamu</option>
         </select>
     </div>
 
-    {{-- Tabel --}}
-    <div class="kartu overflow-x-auto">
-        <table class="w-full min-w-[36rem] text-left text-xs">
-            <thead class="text-[10px] uppercase tracking-wider text-redam border-b border-garis">
-                <tr>
-                    <th class="px-4 py-3 font-medium">Nama</th>
-                    <th class="px-3 py-3 font-medium">Email</th>
-                    <th class="px-3 py-3 font-medium">Peran</th>
-                    <th class="px-3 py-3 font-medium">Terdaftar</th>
-                    <th class="px-4 py-3 text-right font-medium">Aksi</th>
-                </tr>
-            </thead>
-            <tbody id="tabel-pengguna" class="divide-y divide-garis/70"></tbody>
-        </table>
-    </div>
-    <p id="kosong-pengguna" class="kartu mt-4 p-6 text-center text-xs text-redam" hidden>Tidak ada pengguna ditemukan.</p>
+    <div id="daftar" class="kartu mt-4 divide-y divide-garis"><div class="h-24 animate-pulse"></div></div>
+</section>
+@endsection
 
-    <div class="mt-4 flex items-center justify-between text-xs text-redam">
-        <span id="info-halaman-user"></span>
-        <div class="flex gap-2">
-            <button type="button" id="halaman-sebelum-user" class="btn-garis !px-3 !py-1.5">‹ Sebelumnya</button>
-            <button type="button" id="halaman-sesudah-user" class="btn-garis !px-3 !py-1.5">Berikutnya ›</button>
-        </div>
-    </div>
-</div>
-
-{{-- Modal tambah/ubah user --}}
-<dialog id="modal-user" class="m-auto w-[min(32rem,calc(100%-2rem))] rounded-3xl bg-krem p-0 text-tinta backdrop:bg-tinta/60">
-    <form id="form-user" class="p-6" novalidate>
+@push('modal')
+<dialog id="modal-pengguna" class="m-auto w-[min(30rem,calc(100%-2rem))] rounded-3xl bg-krem p-0 text-tinta backdrop:bg-tinta/60">
+    <form id="form-pengguna" class="p-6" novalidate>
         <div class="flex items-start justify-between">
-            <div>
-                <p class="eyebrow">Pengguna</p>
-                <h2 class="judul mt-1 text-2xl" id="user-modal-judul">Pengguna Baru</h2>
-            </div>
-            <button type="button" data-tutup-user class="text-redam hover:text-tinta">✕</button>
+            <div><p class="eyebrow">Akun</p><h2 class="judul mt-1 text-2xl" id="pg-judul">Akun baru</h2></div>
+            <button type="button" data-tutup class="text-redam hover:text-tinta" aria-label="Tutup">✕</button>
         </div>
-        <input type="hidden" id="user-id">
-
         <div class="mt-4 grid gap-3">
+            <div><label class="label" for="pg-nama">Nama</label><input class="input" id="pg-nama" name="name"></div>
+            <div><label class="label" for="pg-email">Email</label><input class="input" id="pg-email" name="email" type="email"></div>
             <div>
-                <label class="label" for="user-nama">Nama lengkap</label>
-                <input class="input" id="user-nama" name="name" placeholder="Nama">
-            </div>
-            <div>
-                <label class="label" for="user-email">Email</label>
-                <input class="input" id="user-email" name="email" type="email" placeholder="nama@email.com">
-            </div>
-            <div>
-                <label class="label" for="user-peran">Peran</label>
-                <select class="input" id="user-peran" name="role">
-                    <option value="tamu">Tamu</option>
+                <label class="label" for="pg-peran">Peran</label>
+                <select class="input" id="pg-peran" name="peran">
                     <option value="resepsionis">Resepsionis</option>
                     <option value="admin">Admin</option>
+                    <option value="tamu">Tamu</option>
                 </select>
             </div>
-            <div id="field-password">
-                <label class="label" for="user-password">Password</label>
-                <input class="input" id="user-password" name="password" type="password" placeholder="Minimal 8 karakter">
-                <p class="mt-1 text-[11px] text-redam" id="hint-password">Kosongkan jika tidak ingin mengubah password.</p>
-            </div>
+            <div><label class="label" for="pg-password" id="pg-label-password">Password</label><input class="input" id="pg-password" name="password" type="password" autocomplete="new-password"></div>
         </div>
-
-        <div class="mt-5 flex gap-2">
-            <button type="submit" class="btn-emas flex-1 hover-btn">Simpan</button>
-            <button type="button" data-tutup-user class="btn-garis">Batal</button>
-        </div>
+        <button type="submit" class="btn-gelap mt-5 w-full">Simpan</button>
     </form>
 </dialog>
-@endsection
+@endpush

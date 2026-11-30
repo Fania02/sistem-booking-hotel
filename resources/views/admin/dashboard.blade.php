@@ -1,74 +1,77 @@
 @extends('layouts.admin', ['menuAktif' => 'dashboard'])
 
-@section('title', 'Dashboard Admin')
+@section('title', 'Dashboard')
 @section('judul-mobile', 'Dashboard')
-@section('page', 'dashboard')
+@section('page', 'admin-dashboard')
 
 @section('content')
-<div class="px-4 pb-16 pt-4 lg:px-8 lg:pt-8">
-
-    {{-- Header --}}
-    <div class="mb-6">
-        <h1 class="judul text-2xl lg:text-3xl">Dashboard</h1>
-        <p class="mt-1 text-xs text-redam">Selamat datang, {{ auth()->user()->name }}. Ini ringkasan operasional hari ini.</p>
+<section class="px-4 pb-24 pt-4 lg:px-8 lg:pt-8">
+    <div class="flex flex-wrap items-end justify-between gap-3" data-reveal>
+        <div>
+            <p class="eyebrow" id="tanggal-hari-ini">&nbsp;</p>
+            <h1 class="judul mt-1 text-2xl lg:text-3xl">Selamat datang, {{ \Illuminate\Support\Str::before(auth()->user()->name, ' ') }}</h1>
+        </div>
+        <a href="{{ url('/admin/reservasi') }}" class="btn-gelap">Lihat semua reservasi</a>
     </div>
 
-    {{-- Stat cards --}}
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" id="stat-cards">
-        @foreach([
-            ['id' => 'stat-checkin',   'label' => 'Check-in Hari Ini',    'ikon' => '🛎️',  'warna' => 'bg-blue-50 text-blue-700'],
-            ['id' => 'stat-checkout',  'label' => 'Check-out Hari Ini',   'ikon' => '🧳',  'warna' => 'bg-amber-50 text-amber-700'],
-            ['id' => 'stat-terisi',    'label' => 'Kamar Terisi',          'ikon' => '🏨',  'warna' => 'bg-tinta/5 text-tinta'],
-            ['id' => 'stat-pendapatan','label' => 'Pendapatan Bulan Ini',  'ikon' => '💰',  'warna' => 'bg-green-50 text-green-700'],
-        ] as $stat)
-        <div class="kartu p-5 hover-kartu">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-redam">{{ $stat['label'] }}</span>
-                <span class="grid size-9 place-items-center rounded-xl {{ $stat['warna'] }} text-base">{{ $stat['ikon'] }}</span>
+    {{-- Angka utama --}}
+    <div class="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        @foreach ([['checkin_hari_ini', 'Check-in hari ini'], ['checkout_hari_ini', 'Check-out hari ini'], ['pendapatan_bulan_ini', 'Pendapatan bulan ini'], ['okupansi', 'Okupansi kamar']] as [$kunci, $label])
+            <div class="kartu p-4 lg:p-5" data-reveal data-tilt>
+                <p class="eyebrow">{{ $label }}</p>
+                <p class="judul mt-2 text-2xl lg:text-3xl" data-stat="{{ $kunci }}">–</p>
             </div>
-            <p class="judul mt-3 text-2xl" id="{{ $stat['id'] }}">—</p>
-        </div>
         @endforeach
     </div>
 
-    {{-- Check-in hari ini + Pembayaran menunggu --}}
-    <div class="mt-6 grid gap-4 lg:grid-cols-2">
-
-        {{-- Check-in hari ini --}}
-        <div class="kartu p-5">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="judul text-lg">Check-in Hari Ini</h2>
-                <a href="{{ url('/admin/reservasi?tab=checkin') }}" class="text-xs font-semibold text-emas-tua hover:underline">Lihat semua →</a>
+    {{-- Perlu tindakan --}}
+    <div class="mt-4 grid gap-3 md:grid-cols-2">
+        <a href="{{ url('/admin/pembayaran') }}" class="kartu flex items-center justify-between p-5" data-reveal data-tilt>
+            <div>
+                <p class="eyebrow">Perlu diverifikasi</p>
+                <p class="judul mt-1 text-lg">Bukti pembayaran</p>
             </div>
-            <ul id="list-checkin" class="divide-y divide-garis text-xs space-y-0">
-                <li class="py-3 text-redam animate-pulse">Memuat data...</li>
-            </ul>
+            <span class="grid size-12 place-items-center rounded-full bg-pasir text-lg font-semibold" data-stat="pembayaran_menunggu">–</span>
+        </a>
+        <a href="{{ url('/admin/pembatalan') }}" class="kartu flex items-center justify-between p-5" data-reveal data-tilt>
+            <div>
+                <p class="eyebrow">Perlu disetujui</p>
+                <p class="judul mt-1 text-lg">Pengajuan pembatalan</p>
+            </div>
+            <span class="grid size-12 place-items-center rounded-full bg-pasir text-lg font-semibold" data-stat="pembatalan_diajukan">–</span>
+        </a>
+    </div>
+
+    <div class="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        {{-- Grafik kedatangan --}}
+        <div class="kartu p-5" data-reveal>
+            <p class="eyebrow">7 hari ke depan</p>
+            <h2 class="judul mt-1 text-lg">Jadwal kedatangan tamu</h2>
+            <div id="grafik" class="mt-5 flex h-40 items-end gap-3"></div>
         </div>
 
-        {{-- Pembayaran menunggu verifikasi --}}
-        <div class="kartu p-5">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="judul text-lg">Menunggu Verifikasi</h2>
-                <a href="{{ url('/admin/pembayaran') }}" class="text-xs font-semibold text-emas-tua hover:underline">Kelola →</a>
+        {{-- Okupansi --}}
+        <div class="kartu flex flex-col items-center justify-center p-5" data-reveal>
+            <p class="eyebrow self-start">Hari ini</p>
+            <div class="relative mt-3 size-36">
+                <svg viewBox="0 0 100 100" class="size-full -rotate-90">
+                    <circle cx="50" cy="50" r="44" fill="none" stroke="var(--color-pasir)" stroke-width="9"/>
+                    <circle id="cincin" cx="50" cy="50" r="44" fill="none" stroke="var(--color-emas)" stroke-width="9" stroke-linecap="round" stroke-dasharray="276.46" stroke-dashoffset="276.46" style="transition: stroke-dashoffset 1.4s cubic-bezier(.2,.7,.2,1)"/>
+                </svg>
+                <div class="absolute inset-0 grid place-items-center text-center">
+                    <div><p class="judul text-2xl" id="cincin-angka">0%</p><p class="text-[10px] text-redam" id="cincin-info">kamar terisi</p></div>
+                </div>
             </div>
-            <ul id="list-pembayaran" class="divide-y divide-garis text-xs">
-                <li class="py-3 text-redam animate-pulse">Memuat data...</li>
-            </ul>
         </div>
     </div>
 
-    {{-- Grafik reservasi (7 hari terakhir) - CSS bars --}}
-    <div class="kartu mt-6 p-5">
-        <h2 class="judul mb-4 text-lg">Reservasi 7 Hari Terakhir</h2>
-        <div id="grafik-reservasi" class="flex h-32 items-end gap-2 md:gap-3">
-            @foreach(range(1, 7) as $i)
-            <div class="flex flex-1 flex-col items-center gap-1">
-                <div class="w-full rounded-t-md bg-pasir animate-pulse" style="height:{{ rand(20,80) }}%"></div>
-                <span class="text-[9px] text-redam">—</span>
-            </div>
-            @endforeach
+    {{-- Terbaru --}}
+    <div class="kartu mt-4 p-5" data-reveal>
+        <div class="flex items-center justify-between">
+            <h2 class="judul text-lg">Reservasi terbaru</h2>
+            <a href="{{ url('/admin/reservasi') }}" class="text-xs font-semibold hover:text-emas-tua">Semua →</a>
         </div>
+        <div id="terbaru" class="mt-3 divide-y divide-garis"></div>
     </div>
-
-</div>
+</section>
 @endsection

@@ -4,6 +4,7 @@ use App\Enums\StatusReservasi;
 use App\Models\Kamar;
 use App\Models\Reservasi;
 use App\Models\Tamu;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -11,10 +12,6 @@ uses(RefreshDatabase::class);
 function dataBooking(array $override = []): array
 {
     return [
-        'nama' => 'Budi Santoso',
-        'nik' => '3372010101010001',
-        'no_hp' => '081234567890',
-        'alamat' => 'Solo',
         'tgl_checkin' => now()->addDays(3)->toDateString(),
         'tgl_checkout' => now()->addDays(5)->toDateString(),
         'kamar_ids' => [Kamar::factory()->create()->id],
@@ -22,8 +19,23 @@ function dataBooking(array $override = []): array
     ];
 }
 
-it('membuat booking tanpa login, termasuk data tamu baru', function () {
-    $res = $this->postJson('/api/v1/booking', dataBooking())
+/**
+ * Akun tamu yang sudah terhubung dengan data tamu (seperti hasil registrasi).
+ *
+ * @return array{0: User, 1: Tamu}
+ */
+function akunTamuBooking(): array
+{
+    $user = User::factory()->create();
+    $tamu = Tamu::factory()->create(['user_id' => $user->id, 'nik' => '3372010101010001']);
+
+    return [$user, $tamu];
+}
+
+it('membuat booking untuk tamu yang login memakai data tamu dari akunnya', function () {
+    [$user, $tamu] = akunTamuBooking();
+
+    $res = $this->actingAs($user)->postJson('/api/v1/booking', dataBooking())
         ->assertCreated()
         ->assertJsonPath('data.status.value', 'menunggu')
         ->assertJsonPath('data.jumlah_malam', 2)
@@ -32,52 +44,69 @@ it('membuat booking tanpa login, termasuk data tamu baru', function () {
     expect($res->json('data.kode_booking'))->toMatch('/^BK-\d{4}$/');
 
     $reservasi = Reservasi::first();
-    expect($reservasi->sumber->value)->toBe('online')
-        ->and($reservasi->dibuat_oleh)->toBeNull()
-        ->and(Tamu::where('nik', '3372010101010001')->exists())->toBeTrue();
+    expect($reservasi->tamu_id)->toBe($tamu->id)
+        ->and($reservasi->sumber->value)->toBe('online')
+        ->and($reservasi->dibuat_oleh)->toBeNull();
+
+    $this->actingAs($user)->getJson('/api/v1/saya/reservasi')
+        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $reservasi->id);
 });
 
-it('tidak membocorkan data tamu pada respons publik', function () {
-    $this->postJson('/api/v1/booking', dataBooking())
+it('menolak booking dari pengunjung yang belum login dan dari petugas', function () {
+    $this->postJson('/api/v1/booking', dataBooking())->assertUnauthorized();
+
+    $this->actingAs(User::factory()->admin()->create())->postJson('/api/v1/booking', dataBooking())->assertForbidden();
+    $this->actingAs(User::factory()->resepsionis()->create())->postJson('/api/v1/booking', dataBooking())->assertForbidden();
+
+    expect(Reservasi::count())->toBe(0);
+});
+
+it('menolak booking dari akun tamu yang belum punya data tamu', function () {
+    $this->actingAs(User::factory()->create())->postJson('/api/v1/booking', dataBooking())
+        ->assertUnprocessable()->assertJsonValidationErrors('tamu');
+
+    expect(Reservasi::count())->toBe(0);
+});
+
+it('mengabaikan nama dan NIK yang dikirim dan tidak membuat tamu baru', function () {
+    [$user, $tamu] = akunTamuBooking();
+
+    $this->actingAs($user)->postJson('/api/v1/booking', dataBooking([
+        'nama' => 'Orang Lain',
+        'nik' => '3372010101010099',
+        'tamu_id' => Tamu::factory()->create()->id,
+    ]))->assertCreated();
+
+    expect(Reservasi::first()->tamu_id)->toBe($tamu->id)
+        ->and(Tamu::where('nik', '3372010101010099')->exists())->toBeFalse();
+});
+
+it('tidak membocorkan data tamu pada respons booking', function () {
+    [$user] = akunTamuBooking();
+
+    $this->actingAs($user)->postJson('/api/v1/booking', dataBooking())
         ->assertCreated()
         ->assertJsonMissingPath('data.tamu')
         ->assertJsonMissing(['nik' => '3372010101010001']);
 });
 
-it('memakai tamu lama berdasarkan NIK tanpa menimpa datanya', function () {
-    $tamu = Tamu::factory()->create(['nama' => 'Budi Asli', 'nik' => '3372010101010001', 'no_hp' => '0811']);
-
-    $this->postJson('/api/v1/booking', dataBooking(['nama' => 'Nama Lain', 'no_hp' => '0899']))->assertCreated();
-
-    expect(Tamu::count())->toBe(1)
-        ->and($tamu->fresh()->nama)->toBe('Budi Asli')
-        ->and($tamu->fresh()->no_hp)->toBe('0811')
-        ->and(Reservasi::first()->tamu_id)->toBe($tamu->id);
-});
-
-it('memulihkan tamu yang pernah dihapus saat NIK dipakai lagi', function () {
-    $tamu = Tamu::factory()->create(['nik' => '3372010101010001']);
-    $tamu->delete();
-
-    $this->postJson('/api/v1/booking', dataBooking())->assertCreated();
-
-    expect($tamu->fresh()->trashed())->toBeFalse();
-});
-
 it('menolak booking yang tidak valid atau bentrok', function () {
-    $this->postJson('/api/v1/booking', dataBooking(['nik' => '1234']))->assertUnprocessable()->assertJsonValidationErrors('nik');
-    $this->postJson('/api/v1/booking', dataBooking(['nik' => '0072010101010001']))->assertUnprocessable()->assertJsonValidationErrors('nik');
+    [$user] = akunTamuBooking();
+    $this->actingAs($user);
+
     $this->postJson('/api/v1/booking', dataBooking(['tgl_checkin' => '2020-01-01']))->assertUnprocessable()->assertJsonValidationErrors('tgl_checkin');
+    $this->postJson('/api/v1/booking', dataBooking(['tgl_checkout' => now()->addDays(3)->toDateString()]))->assertUnprocessable()->assertJsonValidationErrors('tgl_checkout');
     $this->postJson('/api/v1/booking', dataBooking(['kamar_ids' => []]))->assertUnprocessable()->assertJsonValidationErrors('kamar_ids');
 
     $data = dataBooking();
     $this->postJson('/api/v1/booking', $data)->assertCreated();
-    $this->postJson('/api/v1/booking', [...$data, 'nik' => '3372010101010002'])
-        ->assertUnprocessable()->assertJsonValidationErrors('kamar_ids');
+    $this->postJson('/api/v1/booking', $data)->assertUnprocessable()->assertJsonValidationErrors('kamar_ids');
 });
 
-it('tidak menerima status atau total dari pengunjung', function () {
-    $this->postJson('/api/v1/booking', dataBooking(['status' => 'selesai', 'total_harga' => 1, 'sumber' => 'walk-in']))->assertCreated();
+it('tidak menerima status atau total dari tamu', function () {
+    [$user] = akunTamuBooking();
+
+    $this->actingAs($user)->postJson('/api/v1/booking', dataBooking(['status' => 'selesai', 'total_harga' => 1, 'sumber' => 'walk-in']))->assertCreated();
 
     $reservasi = Reservasi::first();
     expect($reservasi->status)->toBe(StatusReservasi::Menunggu)
@@ -86,7 +115,10 @@ it('tidak menerima status atau total dari pengunjung', function () {
 });
 
 it('mengecek reservasi dengan kode booking dan NIK', function () {
-    $kode = $this->postJson('/api/v1/booking', dataBooking())->json('data.kode_booking');
+    [$user] = akunTamuBooking();
+    $kode = $this->actingAs($user)->postJson('/api/v1/booking', dataBooking())->json('data.kode_booking');
+
+    $this->app['auth']->forgetGuards();
 
     $this->getJson("/api/v1/booking/{$kode}?nik=3372010101010001")->assertOk()->assertJsonPath('data.kode_booking', $kode);
     $this->getJson("/api/v1/booking/{$kode}?nik=3372010101010002")->assertNotFound();

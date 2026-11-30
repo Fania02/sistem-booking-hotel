@@ -1,267 +1,494 @@
 import { api } from '../lib/api';
-import { escapeHtml, formatRupiah, formatTanggal } from '../lib/format';
-import { $, $$, denganLoading, toast } from '../lib/ui';
+import { escapeHtml, formatRupiah, formatTanggal, formatWaktu } from '../lib/format';
+import { segarkanReveal } from '../lib/gerak';
+import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
+import { wajibLogin } from './auth';
 
-const state = {
-    reservasi: [],
-    tabAktif: 'semua',
+const STATUS_BADGE = {
+  menunggu_pembayaran: { label: 'Menunggu Pembayaran', cls: 'badge--menunggu' },
+  menunggu_verifikasi: { label: 'Menunggu Verifikasi', cls: 'badge--menunggu' },
+  terkonfirmasi: { label: 'Terkonfirmasi', cls: 'badge--terkonfirmasi' },
+  checkin: { label: 'Check-in', cls: 'badge--checkin' },
+  selesai: { label: 'Selesai', cls: 'badge--selesai' },
+  dibatalkan: { label: 'Dibatalkan', cls: 'badge--dibatalkan' },
 };
 
-const nilaiStatus = (val) => (val && typeof val === 'object' ? val.value : val) ?? '';
-const labelStatus = (val, fallback = '-') => (val && typeof val === 'object' ? val.label : val) ?? fallback;
-
-/* ---------- Badge status ---------- */
-
-const WARNA_STATUS = {
-    menunggu:     'bg-amber-100 text-amber-800',
-    dikonfirmasi: 'bg-blue-100 text-blue-800',
-    checkin:      'bg-green-100 text-green-800',
-    selesai:      'bg-pasir text-kopi',
-    batal:        'bg-red-100 text-red-700',
+const STATUS_BAYAR = {
+  belum_bayar: 'Belum Bayar',
+  menunggu_verifikasi: 'Menunggu Verifikasi',
+  lunas: 'Lunas',
+  gagal: 'Gagal / Ditolak',
+  dikembalikan: 'Dikembalikan (Refund)',
 };
 
-const WARNA_BAYAR = {
-    belum_bayar:         'bg-red-100 text-red-700',
-    dp:                  'bg-amber-100 text-amber-800',
-    menunggu_verifikasi: 'bg-amber-100 text-amber-800',
-    lunas:               'bg-green-100 text-green-800',
-};
-
-function badgeStatus(status) {
-    const kode = nilaiStatus(status);
-    const warna = WARNA_STATUS[kode] ?? 'bg-gray-100 text-gray-700';
-    return `<span class="badge ${warna}">${escapeHtml(labelStatus(status))}</span>`;
+function ambilDaftarReservasi(res) {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.data?.data)) return res.data.data;
+  if (Array.isArray(res?.reservasi)) return res.reservasi;
+  return [];
 }
 
-function badgeBayar(status) {
-    const kode = nilaiStatus(status);
-    const warna = WARNA_BAYAR[kode] ?? 'bg-gray-100 text-gray-700';
-    return `<span class="badge ${warna}">${escapeHtml(labelStatus(status, 'Belum Bayar'))}</span>`;
+function ambilDataReservasi(res) {
+  if (res && typeof res === 'object') {
+    if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+      return res.data.reservasi || res.data;
+    }
+    if (res.reservasi && typeof res.reservasi === 'object') {
+      return res.reservasi;
+    }
+  }
+  return res || {};
 }
 
-function formatKamarTamu(r) {
-    const daftar = Array.isArray(r.kamar) ? r.kamar : [];
-    if (!daftar.length) return { kamar: '-', tipe: '-' };
+function ambilDaftarPembayaran(r) {
+  if (Array.isArray(r?.pembayaran)) return r.pembayaran;
+  if (Array.isArray(r?.payments)) return r.payments;
+  if (r?.pembayaran && typeof r.pembayaran === 'object') return [r.pembayaran];
+  return [];
+}
 
-    const namaKamar = daftar
-        .map((item) => {
-            const k = item.kamar ?? item;
-            return k.nomor_kamar ? `Kamar ${k.nomor_kamar}` : null;
+function ambilTotalBayar(r) {
+  const raw =
+    r?.total_bayar ??
+    r?.total_harga ??
+    r?.total ??
+    r?.grand_total ??
+    r?.harga_total ??
+    0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function ambilSisaBayar(r, totalBayar) {
+  const raw = r?.sisa_bayar ?? r?.sisa_pembayaran;
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const num = Number(raw);
+    if (Number.isFinite(num)) return Math.max(0, num);
+  }
+
+  const sudahLunas = ambilDaftarPembayaran(r).reduce((acc, p) => {
+    const st = String(p?.status || '').toLowerCase();
+    if (st === 'lunas' || st === 'terverifikasi' || st === 'verified' || st === 'paid') {
+      const jumlah = Number(p?.jumlah_bayar ?? p?.jumlah ?? p?.nominal ?? 0);
+      return acc + (Number.isFinite(jumlah) ? jumlah : 0);
+    }
+    return acc;
+  }, 0);
+
+  return Math.max(0, totalBayar - sudahLunas);
+}
+
+function ambilTipeKamarLabel(r) {
+  return (
+    r?.tipe_kamar?.nama_tipe ||
+    r?.kamar?.tipe_kamar?.nama_tipe ||
+    r?.kamar?.tipe ||
+    r?.tipe_kamar ||
+    'Kamar'
+  );
+}
+
+function ambilNomorKamarLabel(r) {
+  return (
+    r?.kamar?.nomor_kamar ||
+    r?.nomor_kamar ||
+    (r?.kamar_id ? `Kamar #${r.kamar_id}` : 'Akan ditentukan petugas')
+  );
+}
+
+function renderKartu(r) {
+  const id = r?.id ?? r?.reservasi_id;
+  const kode = r?.kode_booking || r?.kode || `RSV-${id}`;
+  const statusKey = String(r?.status || 'menunggu_pembayaran').toLowerCase();
+  const st = STATUS_BADGE[statusKey] || {
+    label: statusKey.replaceAll('_', ' '),
+    cls: 'badge--menunggu',
+  };
+
+  const totalBayar = ambilTotalBayar(r);
+  const sisaBayar = ambilSisaBayar(r, totalBayar);
+  const bisaBayar =
+    (statusKey === 'menunggu_pembayaran' || statusKey === 'menunggu_verifikasi' || sisaBayar > 0) &&
+    statusKey !== 'dibatalkan' &&
+    statusKey !== 'selesai';
+  const bisaBatal =
+    statusKey !== 'dibatalkan' && statusKey !== 'selesai' && statusKey !== 'checkin';
+
+  const checkIn = r?.tanggal_checkin || r?.check_in || r?.tgl_checkin;
+  const checkOut = r?.tanggal_checkout || r?.check_out || r?.tgl_checkout;
+  const malam = r?.jumlah_malam || r?.malam || '';
+  const tamuCount = r?.jumlah_tamu || r?.tamu || '';
+
+  return `
+    <article class="rsv-card" data-id="${escapeHtml(String(id))}">
+      <div class="rsv-card__top">
+        <div>
+          <div class="rsv-card__kode">${escapeHtml(String(kode))}</div>
+          <div class="rsv-card__kamar">
+            ${escapeHtml(String(ambilTipeKamarLabel(r)))} • ${escapeHtml(String(ambilNomorKamarLabel(r)))}
+          </div>
+        </div>
+        <span class="badge ${st.cls}">${escapeHtml(st.label)}</span>
+      </div>
+
+      <div class="rsv-card__meta">
+        <div>
+          <span>Check-in</span>
+          <strong>${escapeHtml(formatTanggal(checkIn))}</strong>
+        </div>
+        <div>
+          <span>Check-out</span>
+          <strong>${escapeHtml(formatTanggal(checkOut))}</strong>
+        </div>
+        <div>
+          <span>Durasi & Tamu</span>
+          <strong>
+            ${malam ? `${escapeHtml(String(malam))} malam` : '-'}
+            ${tamuCount ? ` • ${escapeHtml(String(tamuCount))} tamu` : ''}
+          </strong>
+        </div>
+        <div>
+          <span>Total Biaya</span>
+          <strong>${escapeHtml(formatRupiah(totalBayar))}</strong>
+        </div>
+      </div>
+
+      ${
+        sisaBayar > 0 && statusKey !== 'dibatalkan'
+          ? `<p class="rsv-card__sisa">Sisa tagihan: <strong>${escapeHtml(formatRupiah(sisaBayar))}</strong></p>`
+          : ''
+      }
+
+      ${
+        r?.alasan_pembatalan
+          ? `<p class="rsv-card__catatan">Catatan pembatalan: ${escapeHtml(String(r.alasan_pembatalan))}</p>`
+          : ''
+      }
+
+      <div class="rsv-card__aksi">
+        <button type="button" class="btn btn--ghost btn--sm" data-aksi="detail" data-id="${escapeHtml(String(id))}">
+          Lihat Detail
+        </button>
+        ${
+          bisaBayar
+            ? `<button type="button" class="btn btn--primer btn--sm" data-aksi="bayar" data-id="${escapeHtml(String(id))}" data-sisa="${escapeHtml(String(sisaBayar))}">
+                 Upload Bukti Bayar
+               </button>`
+            : ''
+        }
+        ${
+          bisaBatal
+            ? `<button type="button" class="btn btn--bahaya-outline btn--sm" data-aksi="batal" data-id="${escapeHtml(String(id))}">
+                 Ajukan Pembatalan
+               </button>`
+            : ''
+        }
+      </div>
+    </article>
+  `;
+}
+
+function renderDetailHTML(r) {
+  const id = r?.id ?? r?.reservasi_id;
+  const kode = r?.kode_booking || r?.kode || `RSV-${id}`;
+  const statusKey = String(r?.status || 'menunggu_pembayaran').toLowerCase();
+  const st = STATUS_BADGE[statusKey] || {
+    label: statusKey.replaceAll('_', ' '),
+    cls: 'badge--menunggu',
+  };
+  const totalBayar = ambilTotalBayar(r);
+  const sisaBayar = ambilSisaBayar(r, totalBayar);
+  const riwayatBayar = ambilDaftarPembayaran(r);
+
+  const pembayaranRows = riwayatBayar.length
+    ? riwayatBayar
+        .map((p) => {
+          const stBayar = String(p?.status || 'menunggu_verifikasi').toLowerCase();
+          const labelBayar = STATUS_BAYAR[stBayar] || stBayar.replaceAll('_', ' ');
+          const nominal = Number(p?.jumlah_bayar ?? p?.jumlah ?? p?.nominal ?? 0);
+          const metode = String(p?.metode_pembayaran || p?.metode || '-').toUpperCase();
+          const waktu = p?.tanggal_bayar || p?.created_at || '';
+          const buktiUrl = p?.bukti_pembayaran_url || p?.bukti_url || '';
+
+          return `
+            <div class="detail-bayar-item">
+              <div>
+                <strong>${escapeHtml(formatRupiah(Number.isFinite(nominal) ? nominal : 0))}</strong>
+                <span> • ${escapeHtml(metode)} • ${escapeHtml(labelBayar)}</span>
+                ${waktu ? `<div class="muted">${escapeHtml(formatTanggal(waktu))} ${escapeHtml(formatWaktu(waktu))}</div>` : ''}
+                ${p?.catatan_verifikasi ? `<div class="muted">Catatan: ${escapeHtml(String(p.catatan_verifikasi))}</div>` : ''}
+              </div>
+              ${
+                buktiUrl
+                  ? `<a href="${escapeHtml(String(buktiUrl))}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm">Lihat Bukti</a>`
+                  : ''
+              }
+            </div>
+          `;
         })
-        .filter(Boolean)
-        .join(', ') || '-';
+        .join('')
+    : '<p class="muted">Belum ada riwayat pembayaran tercatat.</p>';
 
-    const pertama = daftar[0].kamar ?? daftar[0];
-    const tipe = pertama.tipe_kamar?.nama_tipe ?? '-';
-
-    return { kamar: namaKamar, tipe };
+  return `
+    <div class="detail-grid">
+      <div><strong>Kode Booking:</strong> ${escapeHtml(String(kode))}</div>
+      <div><strong>Status:</strong> <span class="badge ${st.cls}">${escapeHtml(st.label)}</span></div>
+      <div><strong>Tipe Kamar:</strong> ${escapeHtml(String(ambilTipeKamarLabel(r)))}</div>
+      <div><strong>Nomor Kamar:</strong> ${escapeHtml(String(ambilNomorKamarLabel(r)))}</div>
+      <div><strong>Check-in:</strong> ${escapeHtml(formatTanggal(r?.tanggal_checkin || r?.check_in))}</div>
+      <div><strong>Check-out:</strong> ${escapeHtml(formatTanggal(r?.tanggal_checkout || r?.check_out))}</div>
+      <div><strong>Total Biaya:</strong> ${escapeHtml(formatRupiah(totalBayar))}</div>
+      <div><strong>Sisa Tagihan:</strong> ${escapeHtml(formatRupiah(sisaBayar))}</div>
+    </div>
+    ${
+      r?.catatan_khusus || r?.catatan
+        ? `<p class="detail-catatan"><strong>Catatan Tamu:</strong> ${escapeHtml(String(r.catatan_khusus || r.catatan))}</p>`
+        : ''
+    }
+    <div class="detail-bayar">
+      <h4>Riwayat Pembayaran</h4>
+      ${pembayaranRows}
+    </div>
+  `;
 }
 
-/* ---------- Render ---------- */
+export async function initTamuDashboard() {
+  const user = await wajibLogin();
+  if (!user) return;
 
-function kartuReservasi(r) {
-    const statusKode = nilaiStatus(r.status);
-    const bayarKode = nilaiStatus(r.status_pembayaran);
-    const sisaTagihan = Number(r.sisa_tagihan ?? r.total_harga ?? 0);
+  const sapaan = $('#sapaan-tamu');
+  if (sapaan) {
+    sapaan.textContent = `Halo, ${user.name || 'Tamu'} — kelola reservasi, bukti pembayaran, dan pengajuan pembatalan Anda di sini.`;
+  }
 
-    const bolehBayar = bayarKode !== 'lunas' && !['batal', 'selesai'].includes(statusKode) && sisaTagihan > 0;
-    const bolehBatal = ['menunggu', 'dikonfirmasi'].includes(statusKode);
-    const { kamar, tipe } = formatKamarTamu(r);
+  const wadah = $('#daftar-reservasi-saya');
+  const kosong = $('#kosong-reservasi');
+  const filterStatus = $('#filter-status-reservasi');
 
-    const payloadBatal = {
-        id: r.id,
-        kode: r.kode_booking,
-        tipe,
-        total: r.total_harga,
-    };
+  const modalDetail = $('#modal-detail');
+  const isiDetail = $('#isi-detail-reservasi');
 
-    return `
-    <article class="kartu p-5 hover-kartu anim-fade">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="judul text-sm">${escapeHtml(r.kode_booking)}</span>
-                    ${badgeStatus(r.status)}
-                    ${badgeBayar(r.status_pembayaran)}
-                </div>
-                <p class="mt-1.5 text-xs text-redam">
-                    ${escapeHtml(tipe)} · ${escapeHtml(kamar)}
-                </p>
-                <p class="mt-1 text-[11px] text-redam">
-                    ${formatTanggal(r.tgl_checkin, { day: '2-digit', month: 'short', year: 'numeric' })}
-                    –
-                    ${formatTanggal(r.tgl_checkout, { day: '2-digit', month: 'short', year: 'numeric' })}
-                </p>
-            </div>
-            <div class="text-right shrink-0">
-                <p class="text-sm font-semibold">${formatRupiah(r.total_harga)}</p>
-                <p class="mt-0.5 text-[11px] text-redam">${escapeHtml(labelStatus(r.sumber, 'online'))}</p>
-            </div>
-        </div>
+  const modalBayar = $('#modal-bukti-bayar');
+  const formBayar = $('#form-bukti-bayar');
+  const inputBayarReservasiId = $('#bukti-reservasi-id');
+  const inputBayarJumlah = $('#bukti-jumlah');
+  const inputBayarMetode = $('#bukti-metode');
+  const inputBayarFile = $('#bukti-file');
 
-        ${bolehBayar || bolehBatal ? `
-        <div class="mt-4 flex flex-wrap gap-2 border-t border-garis pt-4">
-            ${bolehBayar ? `<button type="button" class="btn-emas !text-[11px] !px-4 !py-2 hover-btn" data-aksi-upload="${r.id}">📎 Upload Bukti Bayar</button>` : ''}
-            ${bolehBatal ? `<button type="button" class="btn-garis !text-[11px] !px-4 !py-2 text-red-700 border-red-200 hover:bg-red-50" data-aksi-batal='${escapeHtml(JSON.stringify(payloadBatal))}'>Ajukan Pembatalan</button>` : ''}
-        </div>` : ''}
-    </article>`;
-}
+  const modalBatal = $('#modal-pembatalan');
+  const formBatal = $('#form-pembatalan');
+  const inputBatalReservasiId = $('#batal-reservasi-id');
+  const inputBatalAlasan = $('#batal-alasan');
 
-function renderRiwayat() {
-    const daftar = state.tabAktif === 'semua'
-        ? state.reservasi
-        : state.reservasi.filter((r) => nilaiStatus(r.status) === state.tabAktif);
+  let semuaReservasi = [];
 
-    $('#loading-riwayat').hidden = true;
-    $('#kosong-riwayat').hidden = daftar.length > 0;
-    $('#daftar-riwayat').innerHTML = daftar.map(kartuReservasi).join('');
+  function bukaModal(el) {
+    if (!el) return;
+    el.classList.add('aktif');
+    el.removeAttribute('hidden');
+  }
 
-    setTimeout(() => $$('.anim-fade').forEach((el) => el.classList.add('anim-visible')), 50);
-}
+  function tutupModal(el) {
+    if (!el) return;
+    el.classList.remove('aktif');
+    el.setAttribute('hidden', '');
+  }
 
-async function muatRiwayat() {
+  $$('[data-tutup-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-tutup-modal');
+      if (targetId) {
+        tutupModal($(`#${targetId}`));
+      } else {
+        tutupModal(btn.closest('.modal'));
+      }
+    });
+  });
+
+  function renderDaftar() {
+    if (!wadah) return;
+
+    const statusDipilih = filterStatus ? filterStatus.value : 'semua';
+    const dataTersaring =
+      !statusDipilih || statusDipilih === 'semua'
+        ? semuaReservasi
+        : semuaReservasi.filter(
+            (item) => String(item?.status || '').toLowerCase() === statusDipilih.toLowerCase()
+          );
+
+    if (!dataTersaring.length) {
+      wadah.innerHTML = '';
+      if (kosong) kosong.hidden = false;
+      segarkanReveal();
+      return;
+    }
+
+    if (kosong) kosong.hidden = true;
+    wadah.innerHTML = dataTersaring.map(renderKartu).join('');
+    segarkanReveal();
+  }
+
+  async function muatRiwayat() {
+    if (!wadah) return;
+
+    wadah.innerHTML = '<div class="skeleton-card">Memuat riwayat reservasi Anda...</div>';
+    if (kosong) kosong.hidden = true;
+
     try {
-        const { data } = await api.get('/saya/reservasi');
-        state.reservasi = data ?? [];
-        renderRiwayat();
+      const res = await api.get('/saya/reservasi');
+      semuaReservasi = ambilDaftarReservasi(res);
+      renderDaftar();
     } catch (err) {
-        $('#loading-riwayat').hidden = true;
-        toast(err.message, 'error');
+      wadah.innerHTML = '';
+      if (kosong) kosong.hidden = true;
+      toast(err.message || 'Gagal memuat riwayat reservasi.', 'galat');
     }
-}
+  }
 
-/* ---------- Upload bukti bayar ---------- */
+  if (filterStatus) {
+    filterStatus.addEventListener('change', renderDaftar);
+  }
 
-function bukaModalBukti(reservasiId) {
-    const item = state.reservasi.find((r) => Number(r.id) === Number(reservasiId));
-    $('#bukti-reservasi-id').value = reservasiId;
-    $('#form-bukti').reset();
-    $('#bukti-nama-file').textContent = '';
+  if (wadah) {
+    wadah.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-aksi]');
+      if (!btn) return;
 
-    const inputJumlah = $('#bukti-jumlah');
-    if (inputJumlah && item) {
-        inputJumlah.value = item.sisa_tagihan ?? item.total_harga ?? '';
-    }
+      const aksi = btn.getAttribute('data-aksi');
+      const id = btn.getAttribute('data-id');
+      if (!id) return;
 
-    $('#modal-bukti').showModal();
-}
+      if (aksi === 'detail') {
+        if (!isiDetail || !modalDetail) return;
+        isiDetail.innerHTML = '<p class="muted">Memuat detail reservasi...</p>';
+        bukaModal(modalDetail);
 
-async function kirimBukti(e) {
-    e.preventDefault();
-    const reservasiId = $('#bukti-reservasi-id').value;
-    const file = $('#bukti-file').files[0];
-    const metode = $('#bukti-metode').value;
-    const jumlah = $('#bukti-jumlah')?.value;
+        try {
+          const res = await api.get(`/saya/reservasi/${encodeURIComponent(id)}`);
+          isiDetail.innerHTML = renderDetailHTML(ambilDataReservasi(res));
+        } catch (err) {
+          isiDetail.innerHTML = `<p class="teks-galat">${escapeHtml(err.message || 'Gagal memuat detail reservasi.')}</p>`;
+        }
+        return;
+      }
 
-    if (!file) return toast('Pilih file bukti pembayaran terlebih dahulu.', 'error');
+      if (aksi === 'bayar') {
+        if (!formBayar || !modalBayar) return;
+        bersihkanError(formBayar);
+        formBayar.reset();
 
-    const formData = new FormData();
-    formData.append('bukti_bayar', file);
-    formData.append('metode', metode);
-    if (jumlah) {
-        formData.append('jumlah_bayar', jumlah);
-    }
+        if (inputBayarReservasiId) inputBayarReservasiId.value = id;
 
-    const tombol = $('button[type="submit"]', $('#form-bukti'));
-    try {
-        await denganLoading(tombol, () => api.postForm(`/saya/reservasi/${reservasiId}/pembayaran`, formData));
-        toast('Bukti pembayaran berhasil diunggah! Menunggu verifikasi petugas.');
-        $('#modal-bukti').close();
-        muatRiwayat();
-    } catch (err) {
-        toast(err.message, 'error');
-    }
-}
+        const sisaAttr = Number(btn.getAttribute('data-sisa'));
+        if (inputBayarJumlah && Number.isFinite(sisaAttr) && sisaAttr > 0) {
+          inputBayarJumlah.value = String(Math.round(sisaAttr));
+        }
 
-/* ---------- Pembatalan ---------- */
+        bukaModal(modalBayar);
+        return;
+      }
 
-function bukaModalBatal(data) {
-    $('#batal-reservasi-id').value = data.id;
-    $('#batal-alasan').value = '';
-    $('#batal-info').innerHTML = `
-        <div class="flex justify-between">
-            <span class="font-semibold">${escapeHtml(data.kode)}</span>
-            <span class="font-semibold">${formatRupiah(data.total)}</span>
-        </div>
-        <p class="mt-1 text-redam">${escapeHtml(data.tipe)}</p>`;
-    $('#modal-batal').showModal();
-}
+      if (aksi === 'batal') {
+        if (!formBatal || !modalBatal) return;
+        bersihkanError(formBatal);
+        formBatal.reset();
 
-async function kirimPembatalan(e) {
-    e.preventDefault();
-    const id = $('#batal-reservasi-id').value;
-    const alasan = $('#batal-alasan').value.trim();
-
-    if (alasan.length < 5) {
-        return toast('Isi alasan pembatalan minimal 5 karakter.', 'error');
-    }
-
-    const tombol = $('button[type="submit"]', $('#form-batal'));
-    try {
-        await denganLoading(tombol, () => api.post(`/saya/reservasi/${id}/pembatalan`, { alasan }));
-        toast('Permintaan pembatalan berhasil dikirim.');
-        $('#modal-batal').close();
-        muatRiwayat();
-    } catch (err) {
-        toast(err.message, 'error');
-    }
-}
-
-/* ---------- Drag & drop ---------- */
-
-function initDropZone() {
-    const zone = $('#drop-zone');
-    const input = $('#bukti-file');
-    const nama = $('#bukti-nama-file');
-
-    if (!zone) return;
-
-    ['dragover', 'dragenter'].forEach((ev) =>
-        zone.addEventListener(ev, (e) => {
-            e.preventDefault();
-            zone.classList.add('border-emas', 'bg-pasir/40');
-        }),
-    );
-    ['dragleave', 'drop'].forEach((ev) =>
-        zone.addEventListener(ev, () => zone.classList.remove('border-emas', 'bg-pasir/40')),
-    );
-
-    zone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        input.files = e.dataTransfer.files;
-        nama.textContent = input.files[0]?.name ?? '';
+        if (inputBatalReservasiId) inputBatalReservasiId.value = id;
+        bukaModal(modalBatal);
+      }
     });
+  }
 
-    input.addEventListener('change', () => {
-        nama.textContent = input.files[0]?.name ?? '';
+  if (formBayar) {
+    formBayar.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      bersihkanError(formBayar);
+
+      const id = inputBayarReservasiId?.value;
+      const jumlahRaw = Number(inputBayarJumlah?.value);
+      const metode = String(inputBayarMetode?.value || '').toLowerCase();
+      const file = inputBayarFile?.files?.[0];
+
+      if (!id) {
+        tampilkanError(formBayar, { _umum: ['ID reservasi tidak ditemukan.'] });
+        return;
+      }
+
+      if (!Number.isFinite(jumlahRaw) || jumlahRaw <= 0) {
+        tampilkanError(formBayar, { jumlah_bayar: ['Nominal pembayaran wajib diisi lebih dari 0.'] });
+        return;
+      }
+
+      if (metode !== 'transfer' && metode !== 'qris') {
+        tampilkanError(formBayar, { metode_pembayaran: ['Pilih metode pembayaran transfer atau QRIS.'] });
+        return;
+      }
+
+      if (!file) {
+        tampilkanError(formBayar, { bukti_bayar: ['Silakan pilih file bukti pembayaran terlebih dahulu.'] });
+        return;
+      }
+
+      const payload = new FormData();
+      payload.append('jumlah_bayar', String(Math.round(jumlahRaw)));
+      payload.append('metode_pembayaran', metode);
+      payload.append('bukti_bayar', file);
+
+      try {
+        await denganLoading($('button[type="submit"]', formBayar), () =>
+          api.post(`/saya/reservasi/${encodeURIComponent(id)}/pembayaran`, payload)
+        );
+        tutupModal(modalBayar);
+        toast('Bukti pembayaran berhasil dikirim dan menunggu verifikasi petugas.', 'sukses');
+        await muatRiwayat();
+      } catch (err) {
+        if (err.status === 422 && err.errors) {
+          tampilkanError(formBayar, err.errors);
+        } else {
+          toast(err.message || 'Gagal mengunggah bukti pembayaran.', 'galat');
+        }
+      }
     });
-}
+  }
 
-/* ---------- Init ---------- */
+  if (formBatal) {
+    formBatal.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      bersihkanError(formBatal);
 
-export function initTamuDashboard() {
-    $('#tab-riwayat').addEventListener('click', (e) => {
-        const tombol = e.target.closest('[data-tab-riwayat]');
-        if (!tombol) return;
-        $$('[data-tab-riwayat]').forEach((t) => t.setAttribute('aria-pressed', 'false'));
-        tombol.setAttribute('aria-pressed', 'true');
-        state.tabAktif = tombol.dataset.tabRiwayat;
-        renderRiwayat();
+      const id = inputBatalReservasiId?.value;
+      const alasan = String(inputBatalAlasan?.value || '').trim();
+
+      if (!id) {
+        tampilkanError(formBatal, { _umum: ['ID reservasi tidak ditemukan.'] });
+        return;
+      }
+
+      if (!alasan) {
+        tampilkanError(formBatal, { alasan_pembatalan: ['Alasan pembatalan wajib diisi.'] });
+        return;
+      }
+
+      try {
+        await denganLoading($('button[type="submit"]', formBatal), () =>
+          api.post(`/saya/reservasi/${encodeURIComponent(id)}/pembatalan`, {
+            alasan_pembatalan: alasan,
+            alasan,
+          })
+        );
+        tutupModal(modalBatal);
+        toast('Pengajuan pembatalan berhasil dikirim.', 'sukses');
+        await muatRiwayat();
+      } catch (err) {
+        if (err.status === 422 && err.errors) {
+          tampilkanError(formBatal, err.errors);
+        } else {
+          toast(err.message || 'Gagal mengajukan pembatalan.', 'galat');
+        }
+      }
     });
+  }
 
-    document.addEventListener('click', (e) => {
-        const upload = e.target.closest('[data-aksi-upload]');
-        const batal = e.target.closest('[data-aksi-batal]');
-        if (upload) bukaModalBukti(upload.dataset.aksiUpload);
-        if (batal) bukaModalBatal(JSON.parse(batal.dataset.aksiBatal));
-    });
-
-    $$('[data-tutup-bukti]').forEach((el) => el.addEventListener('click', () => $('#modal-bukti').close()));
-    $('#form-bukti').addEventListener('submit', kirimBukti);
-
-    $$('[data-tutup-batal]').forEach((el) => el.addEventListener('click', () => $('#modal-batal').close()));
-    $('#form-batal').addEventListener('submit', kirimPembatalan);
-
-    initDropZone();
-    muatRiwayat();
+  await muatRiwayat();
 }

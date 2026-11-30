@@ -1,75 +1,125 @@
-const BASE = '/api/v1';
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
 
 export class ApiError extends Error {
-    constructor(status, body) {
-        super(body?.message ?? 'Terjadi kesalahan pada server.');
-        this.status = status;
-        this.errors = body?.errors ?? {};
-    }
+  constructor(message, { status = 0, errors = null, data = null } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.errors = errors;
+    this.data = data;
+  }
 }
 
-function bentukQuery(params = {}) {
-    const query = new URLSearchParams();
+function bangunUrl(path, params) {
+  const bersih = String(path || '').startsWith('/') ? String(path) : `/${String(path || '')}`;
+  const url = `${BASE_URL}${bersih}`;
 
-    Object.entries(params).forEach(([key, value]) => {
-        if (value !== undefined && value !== null && value !== '') {
-            query.set(key, value);
-        }
-    });
+  if (!params || typeof params !== 'object') return url;
 
-    const teks = query.toString();
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, val]) => {
+    if (val !== undefined && val !== null && val !== '') {
+      query.append(key, String(val));
+    }
+  });
 
-    return teks ? `?${teks}` : '';
+  const qs = query.toString();
+  return qs ? `${url}?${qs}` : url;
 }
 
-const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+function bacaXsrfToken() {
+  if (typeof document === 'undefined' || !document.cookie) return null;
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith('XSRF-TOKEN='));
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match.split('=').slice(1).join('='));
+  } catch {
+    return null;
+  }
+}
 
-async function kirim(method, path, { params, body } = {}) {
-    const isFormData = body instanceof FormData;
+async function parseRespon(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+}
 
-    const headers = {
-        Accept: 'application/json',
-        'X-CSRF-TOKEN': csrfToken(),
-    };
+async function kirim(method, path, { params, body, formData } = {}) {
+  const isFormData = formData instanceof FormData || body instanceof FormData;
+  const payloadBody = isFormData
+    ? (formData instanceof FormData ? formData : body)
+    : body !== undefined && body !== null
+      ? (typeof body === 'string' ? body : JSON.stringify(body))
+      : undefined;
 
-    if (body && !isFormData) {
-        headers['Content-Type'] = 'application/json';
-    }
+  const headers = {
+    Accept: 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
 
-    const response = await fetch(`${BASE}${path}${bentukQuery(params)}`, {
-        method,
-        credentials: 'same-origin',
-        headers,
-        body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
-    });
+  if (!isFormData && payloadBody !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
 
-    if (response.status === 204) {
-        return null;
-    }
+  const xsrf = bacaXsrfToken();
+  if (xsrf) {
+    headers['X-XSRF-TOKEN'] = xsrf;
+  }
 
-    const json = await response.json().catch(() => null);
+  const res = await fetch(bangunUrl(path, params), {
+    method: String(method || 'GET').toUpperCase(),
+    headers,
+    body: payloadBody,
+    credentials: 'include',
+  });
 
-    // Sesi admin habis: kembali ke halaman masuk.
-    if (response.status === 401 && location.pathname.startsWith('/admin')) {
-        location.assign('/masuk');
-    }
+  const data = await parseRespon(res);
 
-    if (response.status === 419) {
-        throw new ApiError(419, { message: 'Sesi halaman sudah berakhir. Muat ulang halaman lalu coba lagi.' });
-    }
+  if (!res.ok) {
+    throw new ApiError(
+      data?.message || data?.error || `Permintaan gagal dengan status ${res.status}.`,
+      {
+        status: res.status,
+        errors: data?.errors || null,
+        data,
+      }
+    );
+  }
 
-    if (!response.ok) {
-        throw new ApiError(response.status, json);
-    }
-
-    return json;
+  return data;
 }
 
 export const api = {
-    get: (path, params) => kirim('GET', path, { params }),
-    post: (path, body) => kirim('POST', path, { body }),
-    put: (path, body) => kirim('PUT', path, { body }),
-    patch: (path, body) => kirim('PATCH', path, { body }),
-    postForm: (path, formData) => kirim('POST', path, { body: formData }),
-    delete: (path) => kirim('DELETE', path),
+  get(path, params) {
+    return kirim('GET', path, { params });
+  },
+  post(path, bodyOrFormData, extra = {}) {
+    if (bodyOrFormData instanceof FormData) {
+      return kirim('POST', path, { ...extra, formData: bodyOrFormData });
+    }
+    return kirim('POST', path, { ...extra, body: bodyOrFormData });
+  },
+  put(path, bodyOrFormData, extra = {}) {
+    if (bodyOrFormData instanceof FormData) {
+      return kirim('PUT', path, { ...extra, formData: bodyOrFormData });
+    }
+    return kirim('PUT', path, { ...extra, body: bodyOrFormData });
+  },
+  patch(path, bodyOrFormData, extra = {}) {
+    if (bodyOrFormData instanceof FormData) {
+      return kirim('PATCH', path, { ...extra, formData: bodyOrFormData });
+    }
+    return kirim('PATCH', path, { ...extra, body: bodyOrFormData });
+  },
+  delete(path, params) {
+    return kirim('DELETE', path, { params });
+  },
 };
+
+export default api;

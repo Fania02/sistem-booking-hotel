@@ -1,25 +1,10 @@
 import { api, ApiError } from '../lib/api';
 import { escapeHtml, formatRupiah, formatTanggal, hariIni, tambahHari } from '../lib/format';
+import { segarkanReveal } from '../lib/gerak';
 import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
 
 const FASILITAS_UMUM = ['Wi-Fi', 'AC', 'TV'];
 const JUMLAH_AWAL = 3;
-
-// Foto tipe kamar per nama (Unsplash)
-const FOTO_TIPE = {
-    standar: 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=600&q=80',
-    deluxe:  'https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?w=600&q=80',
-    suite:   'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&q=80',
-    default: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&q=80',
-};
-
-function getFotoTipe(namaTipe = '') {
-    const kunci = namaTipe.toLowerCase();
-    for (const [k, v] of Object.entries(FOTO_TIPE)) {
-        if (kunci.includes(k)) return v;
-    }
-    return FOTO_TIPE.default;
-}
 
 const state = {
     tipe: [],
@@ -27,44 +12,69 @@ const state = {
     pesanan: null,
 };
 
-function kartuTipe(tipe, { tombol = 'Pesan', info = '' } = {}) {
+const fotoKamar = (nama) => {
+    const daftar = window.FOTO?.kamar ?? {};
+    const foto = daftar[String(nama).toLowerCase()] ?? daftar.default ?? '';
+
+    return typeof foto === 'string'
+        ? { url: foto, cadangan: '' }
+        : foto;
+};
+
+function kartuTipe(tipe, { tombol = 'Pesan', info = '' } = {}, index = 0) {
     const chips = [`Maks. ${tipe.kapasitas} tamu`, ...FASILITAS_UMUM]
         .map((teks) => `<span class="chip">${escapeHtml(teks)}</span>`)
         .join('');
 
-    const foto = getFotoTipe(tipe.nama_tipe);
+    const foto = fotoKamar(tipe.nama_tipe);
 
     return `
-        <article class="kartu kartu-gambar overflow-hidden hover-kartu">
-            <div class="relative h-44">
-                <img src="${foto}" alt="${escapeHtml(tipe.nama_tipe)}" class="w-full h-full object-cover" loading="lazy">
-                <div class="absolute inset-0 bg-gradient-to-t from-tinta/40 to-transparent"></div>
-                <div class="absolute bottom-3 left-3">
-                    <span class="rounded-full bg-emas px-2.5 py-1 text-[10px] font-semibold text-white">${escapeHtml(tipe.nama_tipe)}</span>
-                </div>
+        <article class="kartu overflow-hidden" data-tilt data-reveal>
+            <div class="h-44 overflow-hidden bg-kopi">
+                <img
+                    src="${escapeHtml(foto.url)}"
+                    data-cadangan="${escapeHtml(foto.cadangan)}"
+                    alt="Kamar ${escapeHtml(tipe.nama_tipe)}"
+                    class="zoom-foto h-full w-full object-cover"
+                    loading="lazy"
+                >
             </div>
             <div class="p-4">
-                <p class="mt-1 line-clamp-2 text-[11px] text-redam">${escapeHtml(info || tipe.deskripsi || 'Nikmati kenyamanan kamar premium kami.')}</p>
+                <h3 class="judul text-base">${escapeHtml(tipe.nama_tipe)}</h3>
+                <p class="mt-1 line-clamp-2 text-[11px] text-redam">${escapeHtml(info || tipe.deskripsi || '')}</p>
                 <div class="mt-3 flex flex-wrap gap-1.5">${chips}</div>
                 <div class="mt-4 flex items-center justify-between">
-                    <p class="text-sm font-semibold">${formatRupiah(tipe.harga_per_malam)} <span class="text-[10px] font-normal text-redam">/malam</span></p>
-                    <button type="button" class="btn-emas !px-4 !py-2 hover-btn" data-pesan="${tipe.id}">${tombol}</button>
+                    <p class="text-sm font-semibold">
+                        ${formatRupiah(tipe.harga_per_malam)}
+                        <span class="text-[10px] font-normal text-redam">/malam</span>
+                    </p>
+                    <button type="button" class="btn-gelap !px-4 !py-2" data-pesan="${tipe.id}">${tombol}</button>
                 </div>
             </div>
         </article>`;
 }
 
 function renderTipe() {
-    const daftar = state.tampilSemua ? state.tipe : state.tipe.slice(0, JUMLAH_AWAL);
+    const daftar = state.tampilSemua
+        ? state.tipe
+        : state.tipe.slice(0, JUMLAH_AWAL);
+
     $('#tipe-daftar').innerHTML = daftar.length
-        ? daftar.map((tipe) => kartuTipe(tipe)).join('')
+        ? daftar.map((tipe, i) => kartuTipe(tipe, {}, i)).join('')
         : '<p class="text-xs text-redam md:col-span-3">Belum ada tipe kamar.</p>';
 
     const tombolSemua = $('#tipe-semua');
     tombolSemua.hidden = state.tipe.length <= JUMLAH_AWAL;
-    tombolSemua.textContent = state.tampilSemua ? 'Tampilkan ringkas ↑' : 'Lihat semua →';
+    tombolSemua.textContent = state.tampilSemua
+        ? 'Tampilkan ringkas ↑'
+        : 'Lihat semua →';
 
-    const pilihan = state.tipe.map((t) => `<option value="${t.id}">${escapeHtml(t.nama_tipe)}</option>`).join('');
+    segarkanReveal($('#tipe-daftar'));
+
+    const pilihan = state.tipe
+        .map((t) => `<option value="${t.id}">${escapeHtml(t.nama_tipe)}</option>`)
+        .join('');
+
     $('#cari-tipe').innerHTML = `<option value="">Semua tipe</option>${pilihan}`;
 }
 
@@ -73,12 +83,16 @@ async function muatTipe() {
         state.tipe = (await api.get('/tipe-kamar')).data;
         renderTipe();
     } catch (error) {
-        $('#tipe-daftar').innerHTML = `<p class="kartu p-5 text-xs text-red-600 md:col-span-3">Gagal memuat tipe kamar: ${escapeHtml(error.message)}</p>`;
+        $('#tipe-daftar').innerHTML = `
+            <p class="kartu p-5 text-xs text-red-600 md:col-span-3">
+                Gagal memuat tipe kamar: ${escapeHtml(error.message)}
+            </p>`;
     }
 }
 
 function nilaiPencarian() {
     const form = $('#form-cari');
+
     return {
         tgl_checkin: form.tgl_checkin.value,
         tgl_checkout: form.tgl_checkout.value,
@@ -115,33 +129,58 @@ async function cariKamar(event) {
 
     try {
         const { data: kamar } = await denganLoading(tombol, () =>
-            api.get('/kamar/tersedia', { tgl_checkin, tgl_checkout, tipe_kamar_id }),
+            api.get('/kamar/tersedia', { tgl_checkin, tgl_checkout, tipe_kamar_id })
         );
 
         const perTipe = new Map();
-        kamar.forEach((k) => perTipe.set(k.tipe_kamar_id, [...(perTipe.get(k.tipe_kamar_id) ?? []), k]));
+
+        kamar.forEach((k) => {
+            perTipe.set(
+                k.tipe_kamar_id,
+                [...(perTipe.get(k.tipe_kamar_id) ?? []), k]
+            );
+        });
 
         const cocok = state.tipe
             .filter((tipe) => perTipe.has(tipe.id) && tipe.kapasitas >= jumlah_tamu)
-            .map((tipe) => ({ tipe, kamar: perTipe.get(tipe.id) }));
+            .map((tipe) => ({
+                tipe,
+                kamar: perTipe.get(tipe.id),
+            }));
 
         tampilkanHasil(cocok, { tgl_checkin, tgl_checkout, jumlah_tamu });
     } catch (error) {
-        tampilkanErrorCari(error instanceof ApiError && error.status === 422 ? Object.values(error.errors)[0][0] : error.message);
+        tampilkanErrorCari(
+            error instanceof ApiError && error.status === 422
+                ? Object.values(error.errors)[0][0]
+                : error.message
+        );
     }
 }
 
 function tampilkanHasil(cocok, { tgl_checkin, tgl_checkout, jumlah_tamu }) {
     const wadah = $('#hasil-cari');
     wadah.hidden = false;
-    $('#hasil-judul').textContent = `Kamar tersedia · ${formatTanggal(tgl_checkin)} – ${formatTanggal(tgl_checkout)}`;
+
+    $('#hasil-judul').textContent =
+        `Kamar tersedia · ${formatTanggal(tgl_checkin)} – ${formatTanggal(tgl_checkout)}`;
 
     $('#hasil-daftar').innerHTML = cocok.length
         ? cocok
-              .map(({ tipe, kamar }) => kartuTipe(tipe, { info: `${kamar.length} kamar kosong untuk ${jumlah_tamu} tamu`, tombol: 'Pesan' }))
-              .join('')
+            .map(({ tipe, kamar }, i) =>
+                kartuTipe(
+                    tipe,
+                    {
+                        info: `${kamar.length} kamar kosong untuk ${jumlah_tamu} tamu`,
+                        tombol: 'Pesan',
+                    },
+                    i
+                )
+            )
+            .join('')
         : '<p class="kartu p-5 text-xs text-redam md:col-span-3">Tidak ada kamar kosong untuk pilihan tersebut. Coba ubah tanggal atau tipe kamar.</p>';
 
+    segarkanReveal($('#hasil-daftar'));
     wadah.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -154,21 +193,38 @@ async function mulaiPesan(tipeId) {
     if (!tgl_checkin || !tgl_checkout || tgl_checkout <= tgl_checkin || tgl_checkin < hariIni()) {
         tgl_checkin = hariIni();
         tgl_checkout = tambahHari(tgl_checkin, 1);
+
         form.tgl_checkin.value = tgl_checkin;
         form.tgl_checkout.value = tgl_checkout;
+
         toast('Tanggal diisi otomatis (1 malam). Ubah di form pencarian bila perlu.');
     }
 
     const tipe = state.tipe.find((t) => t.id === Number(tipeId));
 
+    if (!tipe) {
+        return toast('Tipe kamar tidak ditemukan.', 'error');
+    }
+
     try {
-        const { data: kamar } = await api.get('/kamar/tersedia', { tgl_checkin, tgl_checkout, tipe_kamar_id: tipe.id });
+        const { data: kamar } = await api.get('/kamar/tersedia', {
+            tgl_checkin,
+            tgl_checkout,
+            tipe_kamar_id: tipe.id,
+        });
 
         if (!kamar.length) {
             return toast(`Tipe ${tipe.nama_tipe} penuh pada tanggal tersebut.`, 'error');
         }
 
-        state.pesanan = { tipe, kamarId: kamar[0].id, nomor: kamar[0].nomor_kamar, tgl_checkin, tgl_checkout };
+        state.pesanan = {
+            tipe,
+            kamarId: kamar[0].id,
+            nomor: kamar[0].nomor_kamar,
+            tgl_checkin,
+            tgl_checkout,
+        };
+
         bukaModal();
     } catch (error) {
         toast(error.message, 'error');
@@ -177,19 +233,27 @@ async function mulaiPesan(tipeId) {
 
 function bukaModal() {
     const { tipe, nomor, tgl_checkin, tgl_checkout } = state.pesanan;
-    const malam = Math.round((new Date(tgl_checkout) - new Date(tgl_checkin)) / 86400000);
+    const malam = Math.round(
+        (new Date(tgl_checkout) - new Date(tgl_checkin)) / 86400000
+    );
 
     $('#booking-judul').textContent = 'Data tamu';
+
     $('#booking-ringkasan').innerHTML = `
         <div class="flex items-center justify-between">
             <span class="judul text-sm">${escapeHtml(tipe.nama_tipe)} · Kamar ${escapeHtml(nomor)}</span>
             <span class="font-semibold">${formatRupiah(tipe.harga_per_malam * malam)}</span>
         </div>
-        <p class="mt-1 text-redam">${formatTanggal(tgl_checkin, { day: '2-digit', month: 'short', year: 'numeric' })} – ${formatTanggal(tgl_checkout, { day: '2-digit', month: 'short', year: 'numeric' })} · ${malam} malam</p>`;
+        <p class="mt-1 text-redam">
+            ${formatTanggal(tgl_checkin, { day: '2-digit', month: 'short', year: 'numeric' })}
+            – ${formatTanggal(tgl_checkout, { day: '2-digit', month: 'short', year: 'numeric' })}
+            · ${malam} malam
+        </p>`;
 
     const form = $('#form-booking');
     form.reset();
     bersihkanError(form);
+
     form.hidden = false;
     $('#booking-sukses').hidden = true;
     $('#modal-booking').showModal();
@@ -220,132 +284,228 @@ async function kirimPesanan(event) {
         form.hidden = true;
         $('#booking-sukses').hidden = false;
         $('#booking-kode').textContent = reservasi.kode_booking;
-        $('#booking-total').textContent = `${tipe.nama_tipe} · Total ${formatRupiah(reservasi.total_harga)}`;
+        $('#booking-total').textContent =
+            `${tipe.nama_tipe} · Total ${formatRupiah(reservasi.total_harga)}`;
     } catch (error) {
         tampilkanError(form, error);
     }
 }
 
-/* ---------- Hero Slider ---------- */
+/* ---------- Slideshow hero ---------- */
 
-function initHeroSlider() {
-    const slider = document.getElementById('hero-slider');
-    if (!slider) return;
+function initSlideshow() {
+    const area = $('#hero-slideshow');
+    const slides = $$('.hero-slide');
+    const dots = $$('.slide-dot');
+    const progres = $('.slide-progress');
+    const DURASI = 5000;
 
-    const slides = slider.querySelectorAll('.hero-slide');
-    const dotsContainer = document.getElementById('slider-dots');
-    if (!slides.length || !dotsContainer) return;
+    if (!area || slides.length < 2) {
+        return;
+    }
 
-    let indeksSaatIni = 0;
-    let intervalId;
+    area.style.setProperty('--durasi', `${DURASI}ms`);
 
-    // Buat dots
-    slides.forEach((_, i) => {
-        const dot = document.createElement('button');
-        dot.className = `slider-dot${i === 0 ? ' aktif' : ''}`;
-        dot.setAttribute('aria-label', `Slide ${i + 1}`);
-        dot.addEventListener('click', () => keSlide(i));
-        dotsContainer.appendChild(dot);
+    let aktif = 0;
+    let timer;
+    let jeda = false;
+
+    const mulaiProgres = () => {
+        progres?.classList.remove('jalan');
+        void progres?.offsetWidth;
+        progres?.classList.add('jalan');
+    };
+
+    const tampil = (nomor) => {
+        slides[aktif].classList.remove('is-aktif');
+        dots[aktif]?.classList.remove('is-aktif');
+
+        aktif = (nomor + slides.length) % slides.length;
+
+        slides[aktif].classList.add('is-aktif');
+        dots[aktif]?.classList.add('is-aktif');
+
+        mulaiProgres();
+    };
+
+    const jadwal = () => {
+        clearTimeout(timer);
+
+        if (!jeda) {
+            mulaiProgres();
+
+            timer = setTimeout(() => {
+                tampil(aktif + 1);
+                jadwal();
+            }, DURASI);
+        }
+    };
+
+    const pindah = (nomor) => {
+        tampil(nomor);
+        jadwal();
+    };
+
+    dots.forEach((titik, i) =>
+        titik.addEventListener('click', () => pindah(i))
+    );
+
+    $('#slide-prev')?.addEventListener('click', () => pindah(aktif - 1));
+    $('#slide-next')?.addEventListener('click', () => pindah(aktif + 1));
+
+    area.addEventListener('mouseenter', () => {
+        jeda = true;
+        clearTimeout(timer);
+        progres?.classList.remove('jalan');
     });
 
-    function keSlide(indeks) {
-        slides[indeksSaatIni].classList.remove('aktif');
-        dotsContainer.children[indeksSaatIni].classList.remove('aktif');
+    area.addEventListener('mouseleave', () => {
+        jeda = false;
+        jadwal();
+    });
 
-        indeksSaatIni = (indeks + slides.length) % slides.length;
+    let awalX = null;
 
-        slides[indeksSaatIni].classList.add('aktif');
-        dotsContainer.children[indeksSaatIni].classList.add('aktif');
-    }
+    area.addEventListener('touchstart', (e) => {
+        awalX = e.touches[0].clientX;
+    }, { passive: true });
 
-    function berikutnya() {
-        keSlide(indeksSaatIni + 1);
-    }
+    area.addEventListener('touchend', (e) => {
+        if (awalX === null) return;
 
-    // Autoplay setiap 4 detik
-    intervalId = setInterval(berikutnya, 4000);
+        const selisih = e.changedTouches[0].clientX - awalX;
+        awalX = null;
 
-    // Pause saat hover
-    slider.addEventListener('mouseenter', () => clearInterval(intervalId));
-    slider.addEventListener('mouseleave', () => { intervalId = setInterval(berikutnya, 4000); });
-
-    // Set ulang posisi
-    slides.forEach((slide, i) => {
-        if (i === 0) {
-            slide.style.cssText = 'position:relative; opacity:1; transition: opacity 1s ease-in-out; background-size:cover; background-position:center; min-height:320px;';
-        } else {
-            slide.style.cssText = 'position:absolute; inset:0; opacity:0; transition: opacity 1s ease-in-out; background-size:cover; background-position:center;';
+        if (Math.abs(selisih) > 40) {
+            pindah(aktif + (selisih < 0 ? 1 : -1));
         }
     });
-}
 
-/* ---------- Cursor Glow ---------- */
-
-function initCursorGlow() {
-    const glow = document.createElement('div');
-    glow.className = 'cursor-glow';
-    document.body.appendChild(glow);
-
-    document.addEventListener('mousemove', (e) => {
-        glow.style.left = e.clientX + 'px';
-        glow.style.top  = e.clientY + 'px';
+    document.addEventListener('visibilitychange', () => {
+        jeda = document.hidden;
+        jeda ? clearTimeout(timer) : jadwal();
     });
+
+    jadwal();
 }
 
-/* ---------- Scroll Reveal ---------- */
+/* ---------- Galeri fasilitas ---------- */
 
-function initScrollReveal() {
-    const elemen = document.querySelectorAll('.anim-fade');
-    if (!elemen.length) return;
+function initGaleriFasilitas() {
+    const wadah = $('#galeri-fasilitas');
+    const slides = $$('.galeri-slide');
+    const item = $$('[data-fas]');
+    const progres = $('.galeri-progress');
+    const DURASI = 4500;
 
-    const obs = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('anim-visible');
-                obs.unobserve(entry.target);
-            }
-        });
-    }, { threshold: 0.12 });
+    if (!wadah || slides.length < 2) {
+        return;
+    }
 
-    elemen.forEach((el) => obs.observe(el));
+    wadah.style.setProperty('--durasi', `${DURASI}ms`);
 
-    // Stagger grup
-    const stagger = document.querySelectorAll('.stagger');
-    const obsStagger = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('anim-visible');
-                obsStagger.unobserve(entry.target);
-            }
-        });
-    }, { threshold: 0.1 });
+    let aktif = 0;
+    let timer;
+    let jeda = false;
 
-    stagger.forEach((el) => obsStagger.observe(el));
-}
+    const mulaiProgres = () => {
+        progres?.classList.remove('jalan');
+        void progres?.offsetWidth;
+        progres?.classList.add('jalan');
+    };
 
-/* ---------- Hover parallax pada section ------ */
+    const tampil = (nomor) => {
+        slides[aktif].classList.remove('is-aktif');
+        item[aktif]?.setAttribute('aria-pressed', 'false');
 
-function initHoverParallax() {
-    document.querySelectorAll('.kartu-shine, .hover-kartu').forEach((kartu) => {
-        kartu.addEventListener('mousemove', (e) => {
-            const rect = kartu.getBoundingClientRect();
-            const x = (e.clientX - rect.left) / rect.width - 0.5;
-            const y = (e.clientY - rect.top)  / rect.height - 0.5;
-            kartu.style.transform = `perspective(600px) rotateY(${x * 4}deg) rotateX(${-y * 4}deg) translateY(-4px)`;
-        });
-        kartu.addEventListener('mouseleave', () => {
-            kartu.style.transform = '';
-        });
+        aktif = (nomor + slides.length) % slides.length;
+
+        slides[aktif].classList.add('is-aktif');
+        item[aktif]?.setAttribute('aria-pressed', 'true');
+
+        mulaiProgres();
+    };
+
+    const jadwal = () => {
+        clearTimeout(timer);
+
+        if (!jeda) {
+            mulaiProgres();
+
+            timer = setTimeout(() => {
+                tampil(aktif + 1);
+                jadwal();
+            }, DURASI);
+        }
+    };
+
+    const pindah = (nomor) => {
+        tampil(nomor);
+        jadwal();
+    };
+
+    item.forEach((el, i) => {
+        el.addEventListener('click', () => pindah(i));
+        el.addEventListener('mouseenter', () => pindah(i));
     });
+
+    $('#galeri-prev')?.addEventListener('click', () => pindah(aktif - 1));
+    $('#galeri-next')?.addEventListener('click', () => pindah(aktif + 1));
+
+    wadah.addEventListener('mouseenter', () => {
+        jeda = true;
+        clearTimeout(timer);
+        progres?.classList.remove('jalan');
+    });
+
+    wadah.addEventListener('mouseleave', () => {
+        jeda = false;
+        jadwal();
+    });
+
+    let awalX = null;
+
+    wadah.addEventListener('touchstart', (e) => {
+        awalX = e.touches[0].clientX;
+    }, { passive: true });
+
+    wadah.addEventListener('touchend', (e) => {
+        if (awalX === null) return;
+
+        const selisih = e.changedTouches[0].clientX - awalX;
+        awalX = null;
+
+        if (Math.abs(selisih) > 40) {
+            pindah(aktif + (selisih < 0 ? 1 : -1));
+        }
+    });
+
+    jadwal();
 }
 
 /* ---------- Init ---------- */
 
 export function initLanding() {
+    muatTipe();
+
+    try {
+        initSlideshow();
+    } catch (error) {
+        console.error('[Royal Hotel] Slideshow gagal:', error);
+    }
+
+    try {
+        initGaleriFasilitas();
+    } catch (error) {
+        console.error('[Royal Hotel] Galeri fasilitas gagal:', error);
+    }
+
     const form = $('#form-cari');
     const hari = hariIni();
+
     form.tgl_checkin.min = hari;
     form.tgl_checkout.min = tambahHari(hari, 1);
+
     form.tgl_checkin.addEventListener('change', () => {
         const minimal = tambahHari(form.tgl_checkin.value || hari, 1);
         form.tgl_checkout.min = minimal;
@@ -357,7 +517,11 @@ export function initLanding() {
 
     form.addEventListener('submit', cariKamar);
     $('#form-booking').addEventListener('submit', kirimPesanan);
-    $('#hasil-tutup').addEventListener('click', () => ($('#hasil-cari').hidden = true));
+
+    $('#hasil-tutup').addEventListener('click', () => {
+        $('#hasil-cari').hidden = true;
+    });
+
     $('#tipe-semua').addEventListener('click', () => {
         state.tampilSemua = !state.tampilSemua;
         renderTipe();
@@ -365,28 +529,24 @@ export function initLanding() {
 
     document.addEventListener('click', (event) => {
         const tombolPesan = event.target.closest('[data-pesan]');
+
         if (tombolPesan) {
             mulaiPesan(tombolPesan.dataset.pesan);
         }
     });
 
-    $$('[data-tutup]').forEach((el) => el.addEventListener('click', () => $('#modal-booking').close()));
+    $$('[data-tutup]').forEach((el) =>
+        el.addEventListener('click', () => $('#modal-booking').close())
+    );
 
     const tombolMenu = $('#tombol-menu');
+
     tombolMenu?.addEventListener('click', () => {
         const menu = $('#menu-mobile');
+
         menu.hidden = !menu.hidden;
         menu.classList.toggle('hidden', menu.hidden);
+
         tombolMenu.setAttribute('aria-expanded', String(!menu.hidden));
-    });
-
-    // Inisialisasi semua animasi dan efek
-    initHeroSlider();
-    initCursorGlow();
-    initScrollReveal();
-
-    // Jalankan parallax setelah tipe kamar dimuat
-    muatTipe().then(() => {
-        setTimeout(initHoverParallax, 300);
     });
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Peran;
+use App\Http\Controllers\KuitansiController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'landing')->name('beranda');
@@ -11,10 +12,15 @@ Route::middleware('guest')->group(function (): void {
 });
 
 /*
-| Halaman tamu: hanya untuk pengguna yang sudah login sebagai tamu.
+| Semua endpoint API ada di routes/api.php (lihat docs/API-ENDPOINTS.md).
+| File ini hanya berisi halaman.
 */
-Route::middleware('auth')->group(function (): void {
-    Route::view('dashboard', 'tamu.dashboard')->name('tamu.dashboard');
+
+/*
+| Halaman tamu: hanya untuk tamu yang sudah login.
+*/
+Route::prefix('tamu')->name('tamu.')->middleware(['auth'])->group(function (): void {
+    Route::view('dashboard', 'tamu.dashboard')->name('dashboard');
 });
 
 /*
@@ -24,13 +30,18 @@ Route::middleware('auth')->group(function (): void {
 Route::prefix('admin')->name('admin.')
     ->middleware(['auth', 'peran:'.implode(',', array_map(fn (Peran $p) => $p->value, Peran::staf()))])
     ->group(function (): void {
-        Route::view('dashboard',  'admin.dashboard')->name('dashboard');
-        Route::view('reservasi',  'admin.reservasi')->name('reservasi');
-        Route::view('tamu',       'admin.tamu')->name('tamu');
-        Route::view('kamar',      'admin.kamar')->name('kamar');
-        Route::view('tipe-kamar', 'admin.tipe-kamar')->name('tipe-kamar');
-        Route::view('fasilitas',  'admin.fasilitas')->name('fasilitas');
+        Route::view('dashboard', 'admin.dashboard')->name('dashboard');
+        Route::view('reservasi', 'admin.reservasi')->name('reservasi');
+        Route::view('tamu', 'admin.tamu')->name('tamu');
         Route::view('pembayaran', 'admin.pembayaran')->name('pembayaran');
         Route::view('pembatalan', 'admin.pembatalan')->name('pembatalan');
-        Route::view('pengguna',   'admin.pengguna')->name('pengguna');
     });
+
+// Kelola akun: khusus admin (resepsionis tidak boleh)
+Route::view('admin/pengguna', 'admin.pengguna')->middleware(['auth', 'peran:admin'])->name('admin.pengguna');
+
+/*
+| Kuitansi pembayaran yang sudah diterima: untuk tamu pemiliknya dan petugas.
+| Halaman siap cetak; tamu bisa menyimpannya sebagai PDF lewat dialog cetak browser.
+*/
+Route::get('kuitansi/{pembayaran}', KuitansiController::class)->middleware('auth')->name('kuitansi');
