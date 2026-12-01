@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\StatusPembatalan;
 use App\Enums\StatusReservasi;
+use App\Enums\StatusVerifikasi;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AjukanPembatalanRequest;
 use App\Http\Requests\PembayaranRequest;
@@ -12,6 +13,7 @@ use App\Http\Resources\PembayaranResource;
 use App\Http\Resources\ReservasiResource;
 use App\Models\Reservasi;
 use App\Services\PembayaranService;
+use App\Services\ReservasiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -34,7 +36,8 @@ class SayaController extends Controller
                 ->milikUser($request->user()->id)
                 ->with(self::RELASI)
                 ->latest('id')
-                ->paginate(10),
+                // Semua riwayat dikirim sekaligus: halaman tamu menghitung ringkasan & filter dari seluruh data.
+                ->get(),
         );
     }
 
@@ -47,7 +50,12 @@ class SayaController extends Controller
         return (new PembayaranResource($pembayaran))->response()->setStatusCode(Response::HTTP_CREATED);
     }
 
-    public function ajukanPembatalan(AjukanPembatalanRequest $request, Reservasi $reservasi): JsonResponse
+    /**
+     * Pembatalan oleh tamu:
+     * - belum ada pembayaran sama sekali → langsung batal (tidak perlu persetujuan);
+     * - sudah ada pembayaran → diajukan ke petugas, paling lambat H-3 sebelum check-in.
+     */
+    public function ajukanPembatalan(AjukanPembatalanRequest $request, Reservasi $reservasi, ReservasiService $service): JsonResponse
     {
         $this->pastikanMilik($request, $reservasi);
 
@@ -59,6 +67,25 @@ class SayaController extends Controller
 
         if ($reservasi->pembatalan()->where('status', StatusPembatalan::Diajukan->value)->exists()) {
             throw ValidationException::withMessages(['status' => 'Pengajuan pembatalan sudah dikirim dan sedang diproses.']);
+        }
+
+        $adaPembayaran = $reservasi->pembayaran()
+            ->whereIn('status', [StatusVerifikasi::Diterima->value, StatusVerifikasi::MenungguVerifikasi->value])
+            ->exists();
+
+        if ($reservasi->status === StatusReservasi::Menunggu && ! $adaPembayaran) {
+            $pembatalan = $service->batalkanOlehTamu($reservasi, $request->validated('alasan'));
+
+            return (new PembatalanResource($pembatalan))->response()->setStatusCode(Response::HTTP_CREATED);
+        }
+
+        $hari = (int) config('pembayaran.batas_pembatalan_hari', 3);
+        $batas = $reservasi->tgl_checkin->copy()->subDays($hari)->startOfDay();
+
+        if (today()->greaterThan($batas)) {
+            throw ValidationException::withMessages([
+                'status' => "Pembatalan lewat aplikasi paling lambat H-{$hari} ({$batas->format('d-m-Y')}). Silakan hubungi resepsionis.",
+            ]);
         }
 
         $pembatalan = $reservasi->pembatalan()->create([

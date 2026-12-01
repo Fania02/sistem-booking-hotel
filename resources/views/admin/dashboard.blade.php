@@ -15,8 +15,10 @@
     </div>
 
     {{-- Angka utama --}}
+    {{-- checkin_hari_ini = reservasi dikonfirmasi yang dijadwalkan tiba hari ini & belum check-in;
+         checkout_hari_ini = tamu menginap yang dijadwalkan check-out hari ini & belum check-out --}}
     <div class="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        @foreach ([['checkin_hari_ini', 'Check-in hari ini'], ['checkout_hari_ini', 'Check-out hari ini'], ['pendapatan_bulan_ini', 'Pendapatan bulan ini'], ['okupansi', 'Okupansi kamar']] as [$kunci, $label])
+        @foreach ([['checkin_hari_ini', 'Menunggu check-in hari ini'], ['checkout_hari_ini', 'Jadwal check-out hari ini'], ['pendapatan_bulan_ini', 'Pendapatan bulan ini'], ['okupansi', 'Okupansi kamar']] as [$kunci, $label])
             <div class="kartu p-4 lg:p-5" data-reveal data-tilt>
                 <p class="eyebrow">{{ $label }}</p>
                 <p class="judul mt-2 text-2xl lg:text-3xl" data-stat="{{ $kunci }}">–</p>

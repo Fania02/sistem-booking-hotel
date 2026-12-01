@@ -16,7 +16,10 @@
                 <h1 class="judul mt-1 text-3xl md:text-4xl">Riwayat <em class="text-emas">booking</em> kamu</h1>
                 <p class="mt-2 max-w-md text-xs leading-relaxed text-white/65">Pantau status reservasi, kirim bukti pembayaran, atau ajukan pembatalan dari sini.</p>
             </div>
-            <a href="{{ url('/') }}#form-cari" class="btn-emas shrink-0">+ Booking baru</a>
+            <div class="flex shrink-0 gap-2">
+                <a href="{{ url('/tamu/profil') }}" class="btn-garis !border-white/30 !text-white">Profil</a>
+                <a href="{{ url('/') }}#form-cari" class="btn-emas">+ Booking baru</a>
+            </div>
         </div>
     </section>
 
@@ -57,6 +60,10 @@
                 <button type="button" data-tutup class="text-redam hover:text-tinta" aria-label="Tutup">✕</button>
             </div>
             <div class="mt-4 rounded-xl bg-white p-4 text-xs" id="bayar-ringkasan"></div>
+            {{-- Tujuan pembayaran (rekening / QRIS) diisi dari GET /api/v1/info-pembayaran --}}
+            <div class="mt-3 rounded-xl border border-garis bg-white/60 p-4 text-xs" id="bayar-tujuan">
+                <div class="h-12 animate-pulse"></div>
+            </div>
             <div class="mt-4 grid gap-3">
                 <div>
                     <label class="label" for="by-jumlah">Jumlah yang dibayar (Rp)</label>
@@ -76,7 +83,7 @@
                 <img id="bayar-preview" alt="Pratinjau bukti" class="max-h-40 w-full rounded-xl object-contain" hidden>
             </div>
             <button type="submit" class="btn-gelap mt-5 w-full">Kirim bukti</button>
-            <p class="mt-3 text-center text-[10px] text-redam">Resepsionis akan memverifikasi pembayaranmu.</p>
+            <p class="mt-3 text-center text-[10px] text-redam">Resepsionis akan memverifikasi pembayaranmu. Setelah DP diterima, reservasi otomatis terkonfirmasi.</p>
         </form>
     </dialog>
 
@@ -86,7 +93,7 @@
             <div class="flex items-start justify-between">
                 <div>
                     <p class="eyebrow">Pembatalan</p>
-                    <h2 class="judul mt-1 text-2xl">Ajukan pembatalan</h2>
+                    <h2 class="judul mt-1 text-2xl" id="batal-judul">Ajukan pembatalan</h2>
                 </div>
                 <button type="button" data-tutup class="text-redam hover:text-tinta" aria-label="Tutup">✕</button>
             </div>
@@ -95,8 +102,8 @@
                 <label class="label" for="bt-alasan">Alasan pembatalan</label>
                 <textarea class="input" id="bt-alasan" name="alasan" rows="3" placeholder="Ceritakan singkat alasanmu"></textarea>
             </div>
-            <button type="submit" class="btn-gelap mt-5 w-full">Kirim pengajuan</button>
-            <p class="mt-3 text-center text-[10px] text-redam">Pembatalan baru berlaku setelah disetujui petugas hotel.</p>
+            <button type="submit" class="btn-gelap mt-5 w-full" id="batal-kirim">Kirim pengajuan</button>
+            <p class="mt-3 text-center text-[10px] text-redam" id="batal-catatan">Pembatalan baru berlaku setelah disetujui petugas hotel.</p>
         </form>
     </dialog>
 @endpush

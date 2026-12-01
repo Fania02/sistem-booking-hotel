@@ -61,7 +61,20 @@ class KamarController extends Controller
 
     public function store(KamarRequest $request): JsonResponse
     {
-        $kamar = Kamar::create($request->validated())->load('tipeKamar');
+        $data = $request->validated();
+
+        // Nomor kamar unik di database (termasuk kamar yang sudah dihapus/soft delete).
+        // Bila nomor itu milik kamar yang pernah dihapus, kamar lama dipulihkan dengan data baru
+        // supaya riwayat reservasinya tetap utuh.
+        $terhapus = Kamar::onlyTrashed()->where('nomor_kamar', $data['nomor_kamar'])->first();
+
+        if ($terhapus !== null) {
+            $terhapus->restore();
+            $terhapus->update($data);
+            $kamar = $terhapus->load('tipeKamar');
+        } else {
+            $kamar = Kamar::create($data)->load('tipeKamar');
+        }
 
         return (new KamarResource($kamar))->response()->setStatusCode(Response::HTTP_CREATED);
     }

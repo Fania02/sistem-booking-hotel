@@ -13,7 +13,13 @@ uses(RefreshDatabase::class);
 function tamuDenganReservasi(StatusReservasi $status = StatusReservasi::Dikonfirmasi): array
 {
     $user = User::factory()->create();
-    $r = Reservasi::factory()->create(['tamu_id' => Tamu::factory()->create(['user_id' => $user->id])->id, 'status' => $status]);
+    $r = Reservasi::factory()->create([
+        'tamu_id' => Tamu::factory()->create(['user_id' => $user->id])->id,
+        'status' => $status,
+        // Jauh sebelum check-in, supaya aturan batas pembatalan H-3 tidak memengaruhi test umum.
+        'tgl_checkin' => now()->addDays(10)->toDateString(),
+        'tgl_checkout' => now()->addDays(12)->toDateString(),
+    ]);
 
     return [$user, $r];
 }
@@ -51,7 +57,7 @@ it('tamu mengajukan pembatalan, petugas menyetujui sehingga reservasi batal', fu
 });
 
 it('penolakan pembatalan membiarkan reservasi tetap berjalan dan wajib beralasan', function () {
-    [$user, $r] = tamuDenganReservasi(StatusReservasi::Menunggu);
+    [$user, $r] = tamuDenganReservasi(StatusReservasi::Dikonfirmasi);
     $this->actingAs($user)->postJson("/api/v1/saya/reservasi/{$r->id}/pembatalan", ['alasan' => 'Salah tanggal'])->assertCreated();
     $p = Pembatalan::first();
     $staf = User::factory()->admin()->create();
@@ -59,7 +65,7 @@ it('penolakan pembatalan membiarkan reservasi tetap berjalan dan wajib beralasan
     $this->actingAs($staf)->postJson("/api/v1/pembatalan/{$p->id}/proses", ['status' => 'ditolak'])->assertUnprocessable();
     $this->actingAs($staf)->postJson("/api/v1/pembatalan/{$p->id}/proses", ['status' => 'ditolak', 'catatan_petugas' => 'Sudah lewat batas'])->assertOk();
 
-    expect($r->fresh()->status)->toBe(StatusReservasi::Menunggu);
+    expect($r->fresh()->status)->toBe(StatusReservasi::Dikonfirmasi);
     expect($p->fresh()->status)->toBe(StatusPembatalan::Ditolak);
 });
 

@@ -13,7 +13,9 @@
     <div id="tab-master" class="mt-4 flex gap-2 lg:hidden" role="group" aria-label="Bagian data master">
         <button type="button" class="chip-pilih !px-4 !py-1.5" data-seksi-tombol="tamu" aria-pressed="true">Tamu</button>
         <button type="button" class="chip-pilih !px-4 !py-1.5" data-seksi-tombol="tipe" aria-pressed="false">Tipe Kamar</button>
-        <button type="button" class="chip-pilih !px-4 !py-1.5" data-seksi-tombol="fasilitas" aria-pressed="false">Fasilitas</button>
+        @if (auth()->user()->role === \App\Enums\Peran::Admin)
+            <button type="button" class="chip-pilih !px-4 !py-1.5" data-seksi-tombol="fasilitas" aria-pressed="false">Fasilitas</button>
+        @endif
     </div>
 
     <div class="mt-5 grid items-start gap-4 lg:grid-cols-2">
@@ -53,6 +55,10 @@
         <section data-seksi="tipe" class="kartu p-5 max-lg:hidden">
             <h2 class="judul text-lg">Tipe Kamar</h2>
 
+            {{-- Tambah tipe kamar & fasilitas khusus admin (POST /tipe-kamar & /fasilitas hanya untuk admin) --}}
+            @if (auth()->user()->role !== \App\Enums\Peran::Admin)
+                <p class="mt-2 text-[11px] text-redam">Hanya admin yang dapat menambah atau mengubah tipe kamar.</p>
+            @else
             <form id="form-tipe" class="mt-4 grid gap-3" novalidate>
                 <div class="grid grid-cols-[1fr_6rem] gap-3">
                     <div>
@@ -77,7 +83,9 @@
                     <div id="pilih-fasilitas" class="flex flex-wrap gap-2"></div>
                 </div>
                 <button type="submit" class="btn-emas w-full">Simpan Tipe</button>
+                <a href="{{ url('/admin/data-master?tab=tipe') }}" class="text-center text-[11px] font-medium text-emas-tua hover:underline">Ubah / hapus tipe kamar di Data Master →</a>
             </form>
+            @endif
 
             <div class="mt-5 border-t border-garis pt-4">
                 <p class="eyebrow mb-2">Tipe terdaftar</p>
@@ -86,7 +94,8 @@
         </section>
     </div>
 
-    {{-- Fasilitas hotel --}}
+    {{-- Fasilitas hotel (khusus admin) --}}
+    @if (auth()->user()->role === \App\Enums\Peran::Admin)
     <section data-seksi="fasilitas" class="kartu mt-4 grid items-end gap-4 p-5 max-lg:hidden lg:grid-cols-[1fr_1.6fr]">
         <div>
             <h2 class="judul text-lg">Tambah Fasilitas Hotel</h2>
@@ -100,6 +109,7 @@
             <button type="submit" class="btn-emas">+ Tambah</button>
         </form>
     </section>
+    @endif
 
     {{-- Daftar tamu --}}
     <section data-seksi="tamu" class="kartu mt-4 p-5">

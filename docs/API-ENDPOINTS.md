@@ -31,6 +31,17 @@ Akun contoh dari seeder (password semuanya `password`): `admin@royalhotel.test`,
 | POST | /booking | (tamu) `tgl_checkin`, `tgl_checkout`, `kamar_ids`. Data pemesan diambil dari data tamu yang terhubung ke akun; `nama`/`nik`/`tamu_id` di body diabaikan. Reservasi berstatus menunggu, sumber online. Belum login → **401** (arahkan ke `/masuk`), akun petugas → 403, akun tamu tanpa data tamu → 422 (`tamu`). Balasan hanya ringkasan (tanpa data tamu); detail lengkap ada di `GET /saya/reservasi` |
 | GET | /booking/{kode}?nik= | Publik. Cek reservasi dengan kode booking + NIK pemesan (404 bila tidak cocok) |
 
+## Aturan pembayaran & pembatalan (disepakati kelompok)
+Nilai di `config/pembayaran.php`.
+| Aturan | Keterangan |
+|---|---|
+| Batas bayar | Booking baru mendapat `batas_bayar` = 24 jam setelah booking (tidak melewati akhir hari check-in) |
+| Batal otomatis | Reservasi **menunggu** yang belum dibayar dan lewat `batas_bayar` dibatalkan otomatis di setiap permintaan (middleware `BatalkanReservasiKedaluwarsa`) dan oleh `php artisan reservasi:batalkan-kedaluwarsa`. Bukti yang masih diperiksa petugas menahan pembatalan |
+| Minimal DP | Selama status **menunggu**, pembayaran pertama minimal **50%** dari total (`minimal_dp` di respons) |
+| Konfirmasi otomatis | Begitu DP diterima (dicatat petugas atau bukti tamu diverifikasi), status otomatis **dikonfirmasi**. Konfirmasi manual ditolak bila belum ada DP |
+| Check-in | Hanya bila status pembayaran **lunas** (`status_terkunci.checkin` berisi alasannya) |
+| Pembatalan tamu | Belum ada pembayaran → **langsung batal**. Sudah membayar → **diajukan** ke petugas, paling lambat **H-3** sebelum check-in (`batas_pembatalan`) |
+
 ## Info pembayaran (publik)
 `GET /info-pembayaran` → tujuan pembayaran untuk ditampilkan ke tamu:
 `contoh` (true bila datanya masih contoh), `qris` (`nama_merchant`, `gambar_url`; `gambar_url` null bila tidak ada), `rekening` (daftar `bank`, `nomor`, `atas_nama`), `petunjuk` (daftar kalimat).
@@ -90,7 +101,10 @@ Aturan: tidak bisa menurunkan peran akun sendiri, dan minimal satu admin harus t
 | Method | URL | Siapa | Keterangan |
 |---|---|---|---|
 | GET | /saya/reservasi | tamu | Riwayat reservasi milik sendiri (beserta pembayaran & pembatalan) |
-| POST | /saya/reservasi/{id}/pembatalan | tamu | `alasan` (min 5). Hanya status menunggu/dikonfirmasi; satu pengajuan aktif per reservasi |
+| POST | /saya/reservasi/{id}/pembatalan | tamu | `alasan` (min 5). Hanya status menunggu/dikonfirmasi; satu pengajuan aktif per reservasi. Belum ada pembayaran → langsung `disetujui` (reservasi batal); sudah ada pembayaran → `diajukan`, ditolak 422 bila sudah lewat H-3 |
+| GET | /saya/profil | tamu | Nama, email, NIK, no. HP, alamat milik akun yang login |
+| PUT | /saya/profil | tamu | `name`, `no_hp`, `alamat`. Nama & kontak di data tamu ikut diperbarui. Email dan NIK tidak bisa diubah |
+| PUT | /saya/password | tamu | `password_lama`, `password`, `password_confirmation` (min 8, harus berbeda) |
 | GET | /pembatalan | petugas | Filter: `status` (diajukan/disetujui/ditolak) |
 | POST | /pembatalan/{id}/proses | petugas | `status` = `disetujui` (reservasi jadi batal) / `ditolak` (reservasi tetap, `catatan_petugas` wajib) |
 

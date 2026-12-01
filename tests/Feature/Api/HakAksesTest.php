@@ -69,16 +69,19 @@ it('mengisi kolom petugas otomatis dari akun yang login', function () {
     $resepsionis = User::factory()->resepsionis()->create();
     $this->actingAs($resepsionis);
 
-    $id = $this->postJson('/api/v1/reservasi', [
+    $baru = $this->postJson('/api/v1/reservasi', [
         'tamu_id' => Tamu::factory()->create()->id,
         'tgl_checkin' => now()->addDays(2)->toDateString(),
         'tgl_checkout' => now()->addDays(4)->toDateString(),
         'sumber' => 'walk-in',
         'kamar_ids' => [Kamar::factory()->create()->id],
         'dibuat_oleh' => 9999,
-    ])->assertCreated()->json('data.id');
+    ])->assertCreated();
+    $id = $baru->json('data.id');
 
-    $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'dikonfirmasi'])->assertOk();
+    // Walk-in: dibayar lunas tunai di resepsionis → otomatis terkonfirmasi.
+    $this->postJson("/api/v1/reservasi/{$id}/pembayaran", ['jumlah_bayar' => $baru->json('data.total_harga'), 'metode' => 'tunai'])
+        ->assertCreated();
     $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'checkin'])->assertOk();
     $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'selesai'])->assertOk();
 
@@ -104,8 +107,8 @@ it('mengarahkan pengunjung ke halaman masuk dan menolak tamu dari panel admin', 
 });
 
 it('mengalihkan akun yang sudah login dari halaman masuk', function () {
-    $this->actingAs(User::factory()->admin()->create())->get('/masuk')->assertRedirect('/admin/reservasi');
-    $this->actingAs(User::factory()->create())->get('/daftar')->assertRedirect('/');
+    $this->actingAs(User::factory()->admin()->create())->get('/masuk')->assertRedirect('/admin/dashboard');
+    $this->actingAs(User::factory()->create())->get('/daftar')->assertRedirect('/tamu/dashboard');
 });
 
 it('menampilkan halaman masuk dan daftar', function () {

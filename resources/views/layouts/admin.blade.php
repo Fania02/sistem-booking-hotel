@@ -4,7 +4,8 @@
     @include('partials.head')
     <title>@yield('title', 'Admin') · Royal Hotel</title>
 </head>
-<body data-page="@yield('page')" class="lg:flex lg:min-h-screen">
+{{-- data-peran dipakai JS untuk menyembunyikan aksi khusus admin dari resepsionis --}}
+<body data-page="@yield('page')" data-peran="{{ auth()->user()->role->value }}" class="lg:flex lg:min-h-screen">
     @php
         $menu = [
             ['Dashboard',              url('/admin/dashboard'),                 'dashboard'],
@@ -13,12 +14,13 @@
             ['Tamu',                   url('/admin/tamu'),                      'tamu'],
             ['Pembayaran',             url('/admin/pembayaran'),                'pembayaran'],
             ['Pembatalan',             url('/admin/pembatalan'),                'pembatalan'],
+            ['Data Master',            url('/admin/data-master'),               'data-master'],
             ['Pengguna',               url('/admin/pengguna'),                  'pengguna'],
         ];
 
-        // Kelola akun hanya untuk admin
+        // Kelola akun & data master hanya untuk admin
         if (auth()->user()?->role !== \App\Enums\Peran::Admin) {
-            $menu = array_values(array_filter($menu, fn ($m) => $m[2] !== 'pengguna'));
+            $menu = array_values(array_filter($menu, fn ($m) => ! in_array($m[2], ['pengguna', 'data-master'], true)));
         }
     @endphp
 

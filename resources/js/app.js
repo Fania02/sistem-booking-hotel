@@ -12,10 +12,12 @@ const halaman = {
     masuk: () => import('./pages/auth').then((m) => m.initMasuk()),
     daftar: () => import('./pages/auth').then((m) => m.initDaftar()),
     'tamu-dashboard': () => import('./pages/tamu-dashboard').then((m) => m.initTamuDashboard()),
+    'tamu-profil': () => import('./pages/tamu-profil').then((m) => m.initTamuProfil()),
     'admin-dashboard': () => import('./pages/admin-dashboard').then((m) => m.initAdminDashboard()),
     'admin-pembayaran': () => import('./pages/admin-pembayaran').then((m) => m.initAdminPembayaran()),
     'admin-pembatalan': () => import('./pages/admin-pembatalan').then((m) => m.initAdminPembatalan()),
     'admin-pengguna': () => import('./pages/admin-pengguna').then((m) => m.initAdminPengguna()),
+    'admin-data-master': () => import('./pages/admin-data-master').then((m) => m.initAdminDataMaster()),
 };
 
 function mulai() {
@@ -31,6 +33,24 @@ function mulai() {
         initKeluar();
     } catch (error) {
         console.error('[Royal Hotel] initKeluar gagal:', error);
+    }
+
+    // Menu publik versi mobile (beranda, masuk, daftar, dashboard tamu).
+    const tombolMenu = document.getElementById('tombol-menu');
+    const menuMobile = document.getElementById('menu-mobile');
+
+    if (tombolMenu && menuMobile) {
+        const atur = (tampil) => {
+            menuMobile.hidden = !tampil;
+            menuMobile.classList.toggle('hidden', !tampil);
+            tombolMenu.setAttribute('aria-expanded', String(tampil));
+        };
+
+        tombolMenu.addEventListener('click', () => atur(menuMobile.hidden));
+        // Tutup menu setelah memilih link (mis. #tipe-kamar di halaman yang sama).
+        menuMobile.addEventListener('click', (event) => {
+            if (event.target.closest('a')) atur(false);
+        });
     }
 
     // Menu admin versi mobile.

@@ -26,6 +26,8 @@ class BookingResource extends JsonResource
             'tgl_checkout' => $this->tgl_checkout->toDateString(),
             'jumlah_malam' => $this->jumlahMalam(),
             'total_harga' => (float) $this->total_harga,
+            'minimal_dp' => $this->minimalDp(),
+            'batas_bayar' => $this->batas_bayar?->toIso8601String(),
             'kamar' => DetailReservasiResource::collection($this->whenLoaded('detail')),
         ];
     }

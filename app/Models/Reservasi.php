@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
     'tgl_checkout',
     'total_harga',
     'status_pembayaran',
+    'batas_bayar',
     'sumber',
     'dibuat_oleh',
     'status',
@@ -63,6 +64,7 @@ class Reservasi extends Model
             'tgl_checkin' => 'date',
             'tgl_checkout' => 'date',
             'total_harga' => 'decimal:2',
+            'batas_bayar' => 'datetime',
             'status_pembayaran' => StatusPembayaran::class,
             'sumber' => SumberReservasi::class,
             'status' => StatusReservasi::class,
@@ -150,5 +152,29 @@ class Reservasi extends Model
     protected function milikUser(Builder $query, int $userId): void
     {
         $query->whereHas('tamu', fn (Builder $q) => $q->where('user_id', $userId));
+    }
+
+    /**
+     * Uang muka minimal agar reservasi terkonfirmasi (persentase di config/pembayaran.php).
+     */
+    public function minimalDp(): float
+    {
+        $persen = (float) config('pembayaran.minimal_dp_persen', 50);
+
+        return round(ceil((float) $this->total_harga * $persen / 100), 2);
+    }
+
+    /**
+     * Reservasi yang masih menunggu, belum dibayar sama sekali, dan sudah lewat batas bayar.
+     * Reservasi yang bukti bayarnya sedang diperiksa petugas tidak ikut (menunggu keputusan petugas).
+     */
+    #[Scope]
+    protected function lewatBatasBayar(Builder $query): void
+    {
+        $query->where('status', StatusReservasi::Menunggu->value)
+            ->where('status_pembayaran', StatusPembayaran::BelumBayar->value)
+            ->whereNotNull('batas_bayar')
+            ->where('batas_bayar', '<', now())
+            ->whereDoesntHave('pembayaran', fn (Builder $q) => $q->whereIn('status', ['menunggu_verifikasi', 'diterima']));
     }
 }
