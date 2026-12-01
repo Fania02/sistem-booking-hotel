@@ -35,6 +35,7 @@ class ReservasiService
                 'dibuat_oleh' => $petugasId,
                 'status' => StatusReservasi::Menunggu,
                 'status_pembayaran' => StatusPembayaran::BelumBayar,
+                'batas_bayar' => $this->hitungBatasBayar($data['tgl_checkin']),
             ]);
 
             $kamar->each(fn (Kamar $item) => $reservasi->tambahKamar($item));
@@ -109,6 +110,12 @@ class ReservasiService
                 ]);
             }
 
+            $alasanTerkunci = self::alasanTransisiTerkunci($reservasi, $tujuan);
+
+            if ($alasanTerkunci !== null) {
+                throw ValidationException::withMessages(['status' => $alasanTerkunci]);
+            }
+
             $waktu = isset($data['waktu']) ? CarbonImmutable::parse($data['waktu']) : now();
 
             match ($tujuan) {
@@ -125,7 +132,8 @@ class ReservasiService
                     array_filter([
                         'waktu_checkout' => $waktu,
                         'diproses_checkout_oleh' => $petugasId,
-                        'catatan' => $data['catatan'] ?? null,
+                        // Catatan check-out ditambahkan, bukan menimpa catatan check-in.
+                        'catatan' => $this->gabungCatatan($reservasi->checkinCheckout?->catatan, $data['catatan'] ?? null),
                     ], fn ($nilai) => $nilai !== null),
                 ),
                 StatusReservasi::Batal => $this->catatPembatalan($reservasi, $data, $waktu, $petugasId),
@@ -137,6 +145,102 @@ class ReservasiService
 
             return $reservasi;
         });
+    }
+
+    /**
+     * Syarat tambahan sebuah perubahan status. Mengembalikan alasan bila belum boleh, atau null bila boleh.
+     * - Dikonfirmasi: DP minimal sudah diterima (biasanya terjadi otomatis saat pembayaran diverifikasi).
+     * - Check-in: tagihan sudah lunas.
+     */
+    public static function alasanTransisiTerkunci(Reservasi $reservasi, StatusReservasi $tujuan): ?string
+    {
+        $persen = (int) config('pembayaran.minimal_dp_persen', 50);
+
+        return match (true) {
+            $tujuan === StatusReservasi::Dikonfirmasi && $reservasi->status_pembayaran === StatusPembayaran::BelumBayar => "Reservasi baru bisa dikonfirmasi setelah DP minimal {$persen}% diterima.",
+            $tujuan === StatusReservasi::Checkin && $reservasi->status_pembayaran !== StatusPembayaran::Lunas => 'Check-in hanya bisa dilakukan setelah tagihan lunas. Catat pelunasan terlebih dahulu.',
+            default => null,
+        };
+    }
+
+    /**
+     * Batas bayar DP: sekian jam setelah booking (config/pembayaran.php),
+     * tetapi tidak melewati akhir hari check-in.
+     */
+    public function hitungBatasBayar(string $tglCheckin): CarbonImmutable
+    {
+        $batas = CarbonImmutable::now()->addHours((int) config('pembayaran.batas_bayar_jam', 24));
+        $akhirHariCheckin = CarbonImmutable::parse($tglCheckin)->endOfDay();
+
+        return $batas->lessThan($akhirHariCheckin) ? $batas : $akhirHariCheckin;
+    }
+
+    /**
+     * Membatalkan reservasi yang tidak dibayar sampai batas bayar, lalu mencatat pembatalannya.
+     * Dipanggil otomatis di setiap permintaan (middleware) dan oleh perintah terjadwal.
+     */
+    public function batalkanYangLewatBatasBayar(): int
+    {
+        $jumlah = 0;
+
+        Reservasi::query()->lewatBatasBayar()->pluck('id')->each(function (int $id) use (&$jumlah): void {
+            DB::transaction(function () use ($id, &$jumlah): void {
+                $reservasi = Reservasi::query()->lewatBatasBayar()->lockForUpdate()->find($id);
+
+                if ($reservasi === null) {
+                    return; // sudah dibayar atau diproses permintaan lain
+                }
+
+                $reservasi->status = StatusReservasi::Batal;
+                $reservasi->save();
+
+                $reservasi->pembatalan()->create([
+                    'alasan' => 'Dibatalkan otomatis: DP tidak dibayar sampai batas waktu.',
+                    'tgl_pengajuan' => now(),
+                    'status' => StatusPembatalan::Disetujui,
+                    'diproses_oleh' => null,
+                    'tgl_diproses' => now(),
+                    'catatan_petugas' => 'Batas bayar '.$reservasi->batas_bayar?->format('d-m-Y H:i').' terlewati.',
+                ]);
+
+                $jumlah++;
+            });
+        });
+
+        return $jumlah;
+    }
+
+    /**
+     * Pembatalan langsung oleh tamu untuk reservasi yang belum dibayar sama sekali
+     * (tidak perlu persetujuan petugas karena belum ada uang yang masuk).
+     */
+    public function batalkanOlehTamu(Reservasi $reservasi, string $alasan): Pembatalan
+    {
+        return DB::transaction(function () use ($reservasi, $alasan): Pembatalan {
+            $reservasi = Reservasi::query()->lockForUpdate()->findOrFail($reservasi->getKey());
+
+            $reservasi->status = StatusReservasi::Batal;
+            $reservasi->save();
+
+            return $reservasi->pembatalan()->create([
+                'alasan' => $alasan,
+                'tgl_pengajuan' => now(),
+                'status' => StatusPembatalan::Disetujui,
+                'diproses_oleh' => null,
+                'tgl_diproses' => now(),
+                'catatan_petugas' => 'Dibatalkan langsung oleh tamu karena belum ada pembayaran.',
+            ]);
+        });
+    }
+
+    /** Gabungkan catatan check-in lama dengan catatan check-out baru. */
+    private function gabungCatatan(?string $lama, ?string $baru): ?string
+    {
+        if (blank($baru)) {
+            return null; // tidak ada catatan baru: catatan lama dibiarkan (array_filter membuang null)
+        }
+
+        return blank($lama) ? "Check-out: {$baru}" : "{$lama}\nCheck-out: {$baru}";
     }
 
     /**

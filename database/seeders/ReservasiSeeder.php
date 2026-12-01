@@ -33,7 +33,7 @@ class ReservasiSeeder extends Seeder
         $contoh = [
             ['BK-0001', '3374011234560001', '101', -1, 3, StatusReservasi::Checkin, StatusPembayaran::Lunas, SumberReservasi::Online],
             ['BK-0002', '3374011234560002', '201', 3, 2, StatusReservasi::Dikonfirmasi, StatusPembayaran::Dp, SumberReservasi::Online],
-            ['BK-0003', '3372011234560003', '401', 7, 2, StatusReservasi::Menunggu, StatusPembayaran::BelumBayar, SumberReservasi::WalkIn],
+            ['BK-0003', '3372011234560003', '401', 7, 2, StatusReservasi::Menunggu, StatusPembayaran::BelumBayar, SumberReservasi::Online],
             ['BK-0004', '3372011234560004', '102', -10, 3, StatusReservasi::Selesai, StatusPembayaran::Lunas, SumberReservasi::Online],
         ];
 
@@ -46,6 +46,8 @@ class ReservasiSeeder extends Seeder
                 'status_pembayaran' => $statusPembayaran,
                 'sumber' => $sumber,
                 'status' => $status,
+                // Reservasi yang masih menunggu punya batas bayar DP (lihat config/pembayaran.php).
+                'batas_bayar' => $status === StatusReservasi::Menunggu ? now()->addHours(18) : null,
             ]);
 
             $reservasi->tambahKamar(

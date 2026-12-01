@@ -4,7 +4,8 @@
     @include('partials.head')
     <title>@yield('title', 'Royal Hotel')</title>
 </head>
-<body data-page="@yield('page')">
+{{-- data-akun: '' = belum login, 'tamu' = tamu login, 'staf' = admin/resepsionis --}}
+<body data-page="@yield('page')" data-akun="{{ auth()->check() ? (auth()->user()->adalahStaf() ? 'staf' : 'tamu') : '' }}">
     <header class="sticky top-0 z-30 bg-krem/90 backdrop-blur">
         <nav class="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
             <a href="{{ url('/') }}" class="judul text-lg transition hover:text-emas-tua">Royal Hotel</a>
@@ -23,6 +24,7 @@
                         <a href="{{ url('/admin/dashboard') }}" class="btn-garis">Panel Admin</a>
                     @else
                         <a href="{{ url('/tamu/dashboard') }}" class="btn-garis">Riwayat Saya</a>
+                        <a href="{{ url('/tamu/profil') }}" class="btn-garis">Profil</a>
                     @endif
                     <button type="button" data-keluar class="btn-garis">Keluar</button>
                 @else
@@ -44,6 +46,12 @@
             <a class="block py-2" href="{{ request()->is('/') ? '' : url('/') }}#cara-pesan">Cara Pesan</a>
             <a class="block py-2" href="{{ request()->is('/') ? '' : url('/') }}#kontak">Kontak</a>
             @auth
+                @if (auth()->user()->adalahStaf())
+                    <a href="{{ url('/admin/dashboard') }}" class="btn-garis mt-2 w-full">Panel Admin</a>
+                @else
+                    <a href="{{ url('/tamu/dashboard') }}" class="btn-garis mt-2 w-full">Riwayat Saya</a>
+                    <a href="{{ url('/tamu/profil') }}" class="btn-garis mt-2 w-full">Profil</a>
+                @endif
                 <button type="button" data-keluar class="btn-garis mt-2 w-full">Keluar</button>
             @else
                 <a href="{{ route('login') }}" class="btn-garis mt-2 w-full">Masuk</a>

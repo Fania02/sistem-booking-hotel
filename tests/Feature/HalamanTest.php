@@ -24,3 +24,15 @@ it('menampilkan halaman admin tamu, tipe kamar, dan fasilitas', function () {
         ->assertSee('Tamu, Tipe Kamar &amp; Fasilitas', false)
         ->assertSee('Tambah Fasilitas Hotel');
 });
+
+it('menampilkan halaman data master untuk admin', function () {
+    $this->actingAs(User::factory()->admin()->create())->get('/admin/data-master')
+        ->assertOk()
+        ->assertSee('admin-data-master')
+        ->assertSee('Kamar, tipe kamar &amp; fasilitas', false);
+});
+
+it('menolak resepsionis membuka halaman data master', function () {
+    $this->actingAs(User::factory()->resepsionis()->create())->get('/admin/data-master')
+        ->assertForbidden();
+});

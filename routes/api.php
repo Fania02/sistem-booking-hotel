@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\KamarController;
 use App\Http\Controllers\Api\V1\PembatalanController;
 use App\Http\Controllers\Api\V1\PembayaranController;
 use App\Http\Controllers\Api\V1\PenggunaController;
+use App\Http\Controllers\Api\V1\ProfilController;
 use App\Http\Controllers\Api\V1\ReservasiController;
 use App\Http\Controllers\Api\V1\ReservasiStatusController;
 use App\Http\Controllers\Api\V1\SayaController;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Route;
 |   publik          : tipe kamar, fasilitas, cek kamar kosong, cek booking, info pembayaran, login, registrasi
 |   login (semua)   : /auth/me, /auth/logout
 |   admin+resepsionis: lihat kamar, kelola tamu & reservasi, ubah status
-|   tamu             : booking, /saya/* (riwayat, bayar, ajukan pembatalan)
+|   tamu             : booking, /saya/* (riwayat, bayar, ajukan pembatalan, profil, password)
 |   admin saja      : kamar/tipe kamar/fasilitas (tambah-ubah-hapus), akun petugas, hapus tamu & reservasi
 */
 $staf = 'peran:'.implode(',', array_map(fn (Peran $p) => $p->value, Peran::staf()));
@@ -59,6 +60,9 @@ Route::prefix('v1')->name('api.v1.')->middleware('web')->group(function () use (
         Route::get('reservasi', [SayaController::class, 'reservasi'])->name('reservasi');
         Route::post('reservasi/{reservasi}/pembayaran', [SayaController::class, 'bayar'])->middleware('throttle:20,1')->name('bayar');
         Route::post('reservasi/{reservasi}/pembatalan', [SayaController::class, 'ajukanPembatalan'])->name('pembatalan');
+        Route::get('profil', [ProfilController::class, 'show'])->name('profil');
+        Route::put('profil', [ProfilController::class, 'update'])->name('profil.update');
+        Route::put('password', [ProfilController::class, 'ubahPassword'])->middleware('throttle:10,1')->name('password');
     });
 
     // --- Petugas (admin & resepsionis) ---

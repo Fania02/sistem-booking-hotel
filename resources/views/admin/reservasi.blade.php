@@ -1,4 +1,4 @@
-@extends('layouts.admin', ['menuAktif' => 'reservasi'])
+@extends('layouts.admin', ['menuAktif' => request('tab') === 'checkin' ? 'checkin' : 'reservasi'])
 
 @section('title', 'Reservasi')
 @section('judul-mobile', 'Reservasi')

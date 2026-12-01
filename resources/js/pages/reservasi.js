@@ -1,6 +1,6 @@
 import { api } from '../lib/api';
 import { escapeHtml, formatRupiah, formatTanggal, formatWaktu, hariIni, tambahHari } from '../lib/format';
-import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
+import { $, $$, adalahAdmin, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
 
 const STATUS = [
     ['', 'Semua'],
@@ -39,6 +39,26 @@ const badgeStatus = (status) => `<span class="badge ${WARNA_STATUS[status.value]
 const badgeBayar = (status) => `<span class="badge ${WARNA_BAYAR[status.value] ?? 'bg-pasir'}">${escapeHtml(status.label)}</span>`;
 const namaKamar = (r) => r.kamar?.map((d) => `${d.kamar.tipe_kamar?.nama_tipe ?? ''} ${d.kamar.nomor_kamar}`.trim()).join(', ') || '-';
 const rentang = (r) => `${formatTanggal(r.tgl_checkin)} – ${formatTanggal(r.tgl_checkout)}`;
+
+/**
+ * Simpan tab aktif di URL (?tab=checkin) supaya tetap sama setelah reload,
+ * dan sorot menu sidebar yang sesuai ("Reservasi" atau "Check-in & Check-out").
+ */
+function sinkronkanTabDanMenu() {
+    try {
+        history.replaceState(null, '', state.tab === 'checkin' ? '?tab=checkin' : location.pathname);
+    } catch {
+        // abaikan
+    }
+
+    const aktif = state.tab === 'checkin' ? 'checkin' : 'reservasi';
+    $$('[data-menu]').forEach((link) => {
+        const cocok = link.dataset.menu === aktif;
+        link.classList.toggle('bg-emas', cocok);
+        link.classList.toggle('font-semibold', cocok);
+        link.classList.toggle('text-white/70', !cocok);
+    });
+}
 
 /* ---------- Daftar ---------- */
 
@@ -102,10 +122,13 @@ function renderDaftar() {
 async function muatDaftar() {
     try {
         if (state.tab === 'checkin') {
-            // Tab check-in/out: tamu yang akan datang (dikonfirmasi) dan yang sedang menginap (checkin).
-            const hasil = await Promise.all(
-                ['dikonfirmasi', 'checkin'].map((status) => api.get('/reservasi', { status, search: state.cari, per_page: 50 })),
-            );
+            // Tab check-in/out: tamu yang akan datang (dikonfirmasi), yang sedang menginap (checkin),
+            // dan reservasi "menunggu" yang jadwal check-in-nya sudah tiba (mis. tamu walk-in yang baru dibuat).
+            const hasil = await Promise.all([
+                api.get('/reservasi', { status: 'dikonfirmasi', search: state.cari, per_page: 100 }),
+                api.get('/reservasi', { status: 'checkin', search: state.cari, per_page: 100 }),
+                api.get('/reservasi', { status: 'menunggu', search: state.cari, sampai: hariIni(), per_page: 100 }),
+            ]);
             state.daftar = hasil.flatMap((h) => h.data).sort((a, b) => a.tgl_checkin.localeCompare(b.tgl_checkin));
             state.meta = null;
         } else {
@@ -147,8 +170,16 @@ function riwayat(r) {
         butir.push({ judul: 'Catatan', isi: r.checkin_checkout.catatan });
     }
 
-    if (r.pembatalan) {
-        butir.push({ judul: 'Dibatalkan', isi: `${formatWaktu(r.pembatalan.tgl_diproses)} · ${r.pembatalan.alasan}` });
+    // Pembatalan terakhir: tampilkan sesuai statusnya (bukan selalu "Dibatalkan").
+    const pembatalan = r.pembatalan;
+    const statusBatal = pembatalan?.status?.value;
+
+    if (statusBatal === 'disetujui') {
+        butir.push({ judul: 'Dibatalkan', isi: `${formatWaktu(pembatalan.tgl_diproses)} · ${pembatalan.alasan}` });
+    } else if (statusBatal === 'diajukan') {
+        butir.push({ judul: 'Pengajuan pembatalan (menunggu)', isi: pembatalan.alasan });
+    } else if (statusBatal === 'ditolak') {
+        butir.push({ judul: 'Pengajuan pembatalan ditolak', isi: [pembatalan.alasan, pembatalan.catatan_petugas].filter(Boolean).join(' · ') });
     }
 
     return butir
@@ -167,14 +198,26 @@ function renderPanel(pilihStatus = null) {
     $('#panel-kosong').hidden = true;
     $('#panel-kode-mobile').textContent = r.kode_booking;
 
+    // Status yang syaratnya belum terpenuhi (mis. check-in sebelum lunas) tampil tapi tidak bisa dipilih.
+    const terkunci = r.status_terkunci ?? {};
+    const pilihanTerbuka = r.status_berikutnya.filter((s) => !terkunci[s.value]);
+    const dipilih = pilihanTerbuka.some((s) => s.value === pilihStatus) ? pilihStatus : pilihanTerbuka[0]?.value;
     const pilihan = r.status_berikutnya
-        .map((s) => `<option value="${s.value}" ${pilihStatus === s.value ? 'selected' : ''}>${escapeHtml(s.label)}</option>`)
+        .map((s) =>
+            terkunci[s.value]
+                ? `<option value="${s.value}" disabled>${escapeHtml(s.label)} (belum bisa)</option>`
+                : `<option value="${s.value}" ${dipilih === s.value ? 'selected' : ''}>${escapeHtml(s.label)}</option>`,
+        )
+        .join('');
+    const infoTerkunci = Object.values(terkunci)
+        .map((alasan) => `<p class="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-900">${escapeHtml(alasan)}</p>`)
         .join('');
 
     const formStatus = r.status_berikutnya.length
         ? `
         <form id="form-status" class="kartu space-y-3 p-4 xl:bg-transparent xl:p-0 xl:shadow-none" novalidate>
             <p class="text-xs font-semibold">Perbarui status</p>
+            ${infoTerkunci}
             <div>
                 <label class="label" for="s-status">Status</label>
                 <select class="input" id="s-status" name="status">${pilihan}</select>
@@ -195,6 +238,56 @@ function renderPanel(pilihStatus = null) {
         </form>`
         : `<p class="kartu p-4 text-xs text-redam xl:bg-krem">Reservasi ini sudah <strong>${escapeHtml(r.status.label.toLowerCase())}</strong>, status tidak dapat diubah lagi.</p>`;
 
+    // Pembayaran: daftar + form catat pembayaran langsung oleh petugas (POST /reservasi/{id}/pembayaran).
+    const pembayaran = r.pembayaran ?? [];
+    const sisa = Number(r.sisa_tagihan ?? 0);
+    const bisaCatatBayar = ['menunggu', 'dikonfirmasi', 'checkin'].includes(r.status.value) && sisa > 0;
+    const daftarBayar = pembayaran.length
+        ? `<ul class="space-y-1.5 text-[11px]">${pembayaran
+              .map(
+                  (p) => `<li class="flex flex-wrap items-center justify-between gap-2">
+                      <span>${formatRupiah(p.jumlah_bayar)} · ${escapeHtml(p.metode?.label ?? '')} · <span class="text-redam">${formatWaktu(p.tgl_bayar)}</span></span>
+                      <span class="flex items-center gap-2">
+                          ${p.status?.value === 'diterima' ? `<a href="/kuitansi/${p.id}" target="_blank" rel="noopener" class="font-medium text-emas-tua hover:underline">Kuitansi</a>` : ''}
+                          <span class="badge">${escapeHtml(p.status?.label ?? '')}</span>
+                      </span>
+                  </li>`,
+              )
+              .join('')}</ul>`
+        : '<p class="text-[11px] text-redam">Belum ada pembayaran.</p>';
+    const kurangDp = r.status.value === 'menunggu' ? Math.max(0, Number(r.minimal_dp ?? 0) - Number(r.total_dibayar ?? 0)) : 0;
+    const infoDp = r.status.value === 'menunggu'
+        ? `<p class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+               Belum terkonfirmasi. DP minimal <strong>${formatRupiah(kurangDp || r.minimal_dp)}</strong>${r.batas_bayar ? `, batas bayar <strong>${formatWaktu(r.batas_bayar)}</strong>` : ''}.
+               Setelah DP tercatat/diterima, reservasi otomatis terkonfirmasi.</p>`
+        : r.status.value === 'dikonfirmasi' && sisa > 0
+          ? `<p class="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] text-sky-900">Sisa ${formatRupiah(sisa)} harus lunas sebelum check-in.</p>`
+          : '';
+    const formBayar = bisaCatatBayar
+        ? `<form id="form-catat-bayar" class="mt-3 grid gap-2 border-t border-garis pt-3" novalidate>
+               <p class="text-xs font-semibold">Catat pembayaran di meja resepsionis</p>
+               <div class="grid grid-cols-2 gap-2">
+                   <div><label class="label" for="cb-jumlah">Jumlah (Rp)</label><input class="input" id="cb-jumlah" name="jumlah_bayar" type="number" min="${Math.ceil(kurangDp || 1)}" value="${Math.round(sisa)}"></div>
+                   <div><label class="label" for="cb-metode">Metode</label>
+                       <select class="input" id="cb-metode" name="metode"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option></select>
+                   </div>
+               </div>
+               <div><label class="label" for="cb-catatan">Catatan (opsional)</label><input class="input" id="cb-catatan" name="catatan" maxlength="255"></div>
+               <button type="submit" class="btn-gelap w-full">Simpan pembayaran</button>
+           </form>`
+        : '';
+    const blokBayar = `
+        <div class="kartu p-4 xl:bg-transparent xl:p-0 xl:shadow-none">
+            <div class="mb-2 flex items-center justify-between">
+                <p class="eyebrow">Pembayaran</p>
+                ${badgeBayar(r.status_pembayaran)}
+            </div>
+            <p class="mb-2 text-[11px] text-redam">Dibayar ${formatRupiah(r.total_dibayar ?? 0)} · Sisa ${formatRupiah(sisa)}</p>
+            ${daftarBayar}
+            ${infoDp}
+            ${formBayar}
+        </div>`;
+
     $('#panel-isi').hidden = false;
     $('#panel-isi').innerHTML = `
         <div class="hidden xl:block">
@@ -210,6 +303,8 @@ function renderPanel(pilihStatus = null) {
 
         ${formStatus}
 
+        ${blokBayar}
+
         <div class="kartu p-4 xl:bg-transparent xl:p-0 xl:shadow-none">
             <p class="eyebrow mb-3">Riwayat check-in &amp; check-out</p>
             <ul class="space-y-3">${riwayat(r)}</ul>
@@ -224,7 +319,37 @@ function renderPanel(pilihStatus = null) {
         form.addEventListener('submit', kirimStatus);
     }
 
+    $('#form-catat-bayar')?.addEventListener('submit', kirimPembayaran);
+
     renderDaftar();
+}
+
+async function kirimPembayaran(event) {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    bersihkanError(form);
+
+    const data = {
+        jumlah_bayar: form.jumlah_bayar.value === '' ? null : Number(form.jumlah_bayar.value),
+        metode: form.metode.value,
+        catatan: form.catatan.value.trim() || undefined,
+    };
+
+    try {
+        await denganLoading($('button[type="submit"]', form), () => api.post(`/reservasi/${state.terpilih.id}/pembayaran`, data));
+        const statusLama = state.terpilih.status.value;
+        state.terpilih = (await api.get(`/reservasi/${state.terpilih.id}`)).data;
+        toast(
+            statusLama === 'menunggu' && state.terpilih.status.value === 'dikonfirmasi'
+                ? `Pembayaran tercatat. ${state.terpilih.kode_booking} otomatis terkonfirmasi.`
+                : `Pembayaran ${formatRupiah(data.jumlah_bayar)} untuk ${state.terpilih.kode_booking} tercatat.`,
+        );
+        renderPanel();
+        muatDaftar();
+    } catch (error) {
+        tampilkanError(form, error);
+    }
 }
 
 async function bukaDetail(id, pilihStatus = null) {
@@ -267,7 +392,8 @@ function bukaMenuAksi(id, tombol) {
         ['detail', 'Lihat detail'],
         ...(r.status_berikutnya.length ? [['status', 'Perbarui status']] : []),
         ...(bisaBatal ? [['batal', 'Batalkan reservasi']] : []),
-        ...(r.status.value === 'batal' ? [['hapus', 'Hapus reservasi']] : []),
+        // Hapus reservasi khusus admin (DELETE /reservasi/{id} ditolak untuk resepsionis).
+        ...(r.status.value === 'batal' && adalahAdmin() ? [['hapus', 'Hapus reservasi']] : []),
     ];
 
     const menu = $('#menu-aksi');
@@ -397,11 +523,13 @@ async function simpanBaru(event) {
     try {
         const { data } = await denganLoading($('button[type="submit"]', form), () => api.post('/reservasi', payload));
         $('#modal-baru').close();
-        toast(`Reservasi ${data.kode_booking} dibuat.`);
+        toast(`Reservasi ${data.kode_booking} dibuat. Catat pembayaran (min. DP) untuk mengonfirmasinya.`);
         state.status = '';
         state.halaman = 1;
         renderFilter();
         muatDaftar();
+        // Langsung buka detailnya supaya petugas bisa mencatat pembayaran walk-in.
+        bukaDetail(data.id);
     } catch (error) {
         tampilkanError(form, error);
     }
@@ -430,6 +558,7 @@ export function initReservasi() {
         if (tab) {
             state.tab = tab.dataset.tab;
             state.halaman = 1;
+            sinkronkanTabDanMenu();
             renderFilter();
             muatDaftar();
         }

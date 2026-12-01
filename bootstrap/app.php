@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\BatalkanReservasiKedaluwarsa;
 use App\Http\Middleware\PastikanPeran;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,11 +18,16 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias(['peran' => PastikanPeran::class]);
 
+        // Reservasi yang lewat batas bayar dibatalkan otomatis sebelum halaman/API diproses.
+        $middleware->appendToGroup('web', BatalkanReservasiKedaluwarsa::class);
+        $middleware->appendToGroup('api', BatalkanReservasiKedaluwarsa::class);
+
         // Cek peran sebelum model binding, supaya akun tanpa izin selalu mendapat 403 (bukan 404).
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: PastikanPeran::class);
 
         // Tamu yang sudah login tidak perlu membuka halaman masuk/daftar lagi.
-        $middleware->redirectUsersTo(fn (Request $request) => $request->user()?->adalahStaf() ? '/admin/reservasi' : '/');
+        // Disamakan dengan arah setelah login (resources/js/pages/auth.js).
+        $middleware->redirectUsersTo(fn (Request $request) => $request->user()?->adalahStaf() ? '/admin/dashboard' : '/tamu/dashboard');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -1,37 +1,29 @@
 import { api } from '../lib/api';
 import { $, bersihkanError, denganLoading, tampilkanError } from '../lib/ui';
 
-/** Setelah login: petugas ke dashboard admin, tamu ke dashboard tamu. */
+/** Alamat tujuan dari ?kembali=... (hanya path di situs ini, bukan link ke situs lain). */
+function alamatKembali() {
+    const tujuan = new URLSearchParams(location.search).get('kembali') ?? '';
+
+    return tujuan.startsWith('/') && !tujuan.startsWith('//') ? tujuan : null;
+}
+
+/** Setelah login: petugas ke dashboard admin, tamu kembali ke halaman asal (bila ada) atau ke dashboard tamu. */
 function arahkanSetelahMasuk(user) {
-    location.assign(user.staf ? '/admin/dashboard' : '/tamu/dashboard');
+    location.assign(user.staf ? '/admin/dashboard' : (alamatKembali() ?? '/tamu/dashboard'));
 }
 
-function ekstrakUser(res) {
-    if (!res || typeof res !== 'object') return null;
-    if (res.data?.user && typeof res.data.user === 'object') return res.data.user;
-    if (res.user && typeof res.user === 'object') return res.user;
-    if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) return res.data;
-    return res;
-}
+/** Teruskan ?kembali=... ke link "Daftar"/"Masuk" di halaman auth supaya tidak hilang saat pindah form. */
+function teruskanKembali() {
+    const tujuan = alamatKembali();
 
-/** Memastikan user sudah login; jika belum (401), arahkan ke halaman masuk. */
-export async function wajibLogin(redirectTo = '/masuk') {
-    try {
-        const res = await api.get('/auth/me');
-        const user = ekstrakUser(res);
-        if (!user || (!user.id && !user.email && !user.name)) {
-            if (typeof window !== 'undefined' && window.location.pathname !== redirectTo) {
-                location.assign(redirectTo);
-            }
-            return null;
-        }
-        return user;
-    } catch (error) {
-        if (error?.status === 401 && typeof window !== 'undefined' && window.location.pathname !== redirectTo) {
-            location.assign(redirectTo);
-        }
-        return null;
-    }
+    if (!tujuan) return;
+
+    document.querySelectorAll('a[href$="/daftar"], a[href$="/masuk"]').forEach((a) => {
+        const url = new URL(a.href);
+        url.searchParams.set('kembali', tujuan);
+        a.href = url.toString();
+    });
 }
 
 function kirimForm(selector, path) {
@@ -76,10 +68,12 @@ function initPasswordToggle(tombolId, inputId) {
 export function initMasuk() {
     kirimForm('#form-masuk', '/auth/login');
     initPasswordToggle('toggle-pw-masuk', 'm-password');
+    teruskanKembali();
 }
 
 export function initDaftar() {
     kirimForm('#form-daftar', '/auth/registrasi');
+    teruskanKembali();
     initPasswordToggle('toggle-pw-daftar', 'd-password');
 }
 

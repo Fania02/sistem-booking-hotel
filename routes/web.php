@@ -19,8 +19,9 @@ Route::middleware('guest')->group(function (): void {
 /*
 | Halaman tamu: hanya untuk tamu yang sudah login.
 */
-Route::prefix('tamu')->name('tamu.')->middleware(['auth'])->group(function (): void {
+Route::prefix('tamu')->name('tamu.')->middleware(['auth', 'peran:tamu'])->group(function (): void {
     Route::view('dashboard', 'tamu.dashboard')->name('dashboard');
+    Route::view('profil', 'tamu.profil')->name('profil');
 });
 
 /*
@@ -37,8 +38,9 @@ Route::prefix('admin')->name('admin.')
         Route::view('pembatalan', 'admin.pembatalan')->name('pembatalan');
     });
 
-// Kelola akun: khusus admin (resepsionis tidak boleh)
+// Kelola akun & data master (kamar, tipe kamar, fasilitas): khusus admin (resepsionis tidak boleh)
 Route::view('admin/pengguna', 'admin.pengguna')->middleware(['auth', 'peran:admin'])->name('admin.pengguna');
+Route::view('admin/data-master', 'admin.data-master')->middleware(['auth', 'peran:admin'])->name('admin.data-master');
 
 /*
 | Kuitansi pembayaran yang sudah diterima: untuk tamu pemiliknya dan petugas.

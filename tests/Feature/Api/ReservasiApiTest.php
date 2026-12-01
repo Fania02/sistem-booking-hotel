@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\StatusReservasi;
 use App\Models\Kamar;
 use App\Models\Reservasi;
 use App\Models\Tamu;
@@ -92,10 +93,26 @@ it('mengubah reservasi sendiri tidak dianggap bentrok dengan dirinya', function 
 });
 
 it('menjalankan alur status menunggu sampai selesai dan mencatat check-in/out', function () {
-    $id = $this->postJson('/api/v1/reservasi', payloadReservasi())->json('data.id');
+    $baru = $this->postJson('/api/v1/reservasi', payloadReservasi())->assertCreated();
+    $id = $baru->json('data.id');
+    $total = $baru->json('data.total_harga');
 
+    // Belum ada DP: tidak bisa dikonfirmasi manual, dan pembayaran pertama minimal DP 50%.
     $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'dikonfirmasi'])
-        ->assertOk()->assertJsonPath('data.status.value', 'dikonfirmasi');
+        ->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->postJson("/api/v1/reservasi/{$id}/pembayaran", ['jumlah_bayar' => $total * 0.25, 'metode' => 'tunai'])
+        ->assertUnprocessable()->assertJsonValidationErrors('jumlah_bayar');
+
+    // DP 50% diterima → otomatis terkonfirmasi.
+    $this->postJson("/api/v1/reservasi/{$id}/pembayaran", ['jumlah_bayar' => $total / 2, 'metode' => 'tunai'])->assertCreated();
+    expect(Reservasi::find($id)->status)->toBe(StatusReservasi::Dikonfirmasi);
+
+    // Check-in ditolak sebelum lunas.
+    $this->getJson("/api/v1/reservasi/{$id}")->assertJsonPath('data.status_terkunci.checkin', fn ($v) => str_contains($v, 'lunas'));
+    $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'checkin'])
+        ->assertUnprocessable()->assertJsonValidationErrors('status');
+
+    $this->postJson("/api/v1/reservasi/{$id}/pembayaran", ['jumlah_bayar' => $total / 2, 'metode' => 'tunai'])->assertCreated();
 
     $this->postJson("/api/v1/reservasi/{$id}/status", ['status' => 'checkin', 'waktu' => '2030-01-01 14:00:00'])
         ->assertOk()->assertJsonPath('data.checkin_checkout.waktu_checkin', fn ($v) => str_starts_with($v, '2030-01-01T14:00'));

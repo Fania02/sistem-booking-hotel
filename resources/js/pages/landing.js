@@ -1,9 +1,9 @@
 import { api, ApiError } from '../lib/api';
-import { escapeHtml, formatRupiah, formatTanggal, hariIni, tambahHari } from '../lib/format';
+import { escapeHtml, formatRupiah, formatTanggal, formatWaktu, hariIni, tambahHari } from '../lib/format';
+import { fotoKamar } from '../lib/foto';
 import { segarkanReveal } from '../lib/gerak';
 import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
 
-const FASILITAS_UMUM = ['Wi-Fi', 'AC', 'TV'];
 const JUMLAH_AWAL = 3;
 
 const state = {
@@ -12,17 +12,11 @@ const state = {
     pesanan: null,
 };
 
-const fotoKamar = (nama) => {
-    const daftar = window.FOTO?.kamar ?? {};
-    const foto = daftar[String(nama).toLowerCase()] ?? daftar.default ?? '';
-
-    return typeof foto === 'string'
-        ? { url: foto, cadangan: '' }
-        : foto;
-};
 
 function kartuTipe(tipe, { tombol = 'Pesan', info = '' } = {}, index = 0) {
-    const chips = [`Maks. ${tipe.kapasitas} tamu`, ...FASILITAS_UMUM]
+    // Fasilitas diambil dari database (relasi tipe kamar ↔ fasilitas); maksimal 4 chip agar kartu tetap rapi.
+    const fasilitas = (tipe.fasilitas ?? []).map((f) => f.nama);
+    const chips = [`Maks. ${tipe.kapasitas} tamu`, ...fasilitas.slice(0, 4), ...(fasilitas.length > 4 ? [`+${fasilitas.length - 4}`] : [])]
         .map((teks) => `<span class="chip">${escapeHtml(teks)}</span>`)
         .join('');
 
@@ -152,7 +146,7 @@ async function cariKamar(event) {
     } catch (error) {
         tampilkanErrorCari(
             error instanceof ApiError && error.status === 422
-                ? Object.values(error.errors)[0][0]
+                ? (Object.values(error.errors ?? {})[0]?.[0] ?? error.message)
                 : error.message
         );
     }
@@ -186,7 +180,33 @@ function tampilkanHasil(cocok, { tgl_checkin, tgl_checkout, jumlah_tamu }) {
 
 /* ---------- Booking ---------- */
 
+/** Booking wajib login sebagai tamu (lihat routes/api.php). Pengunjung diarahkan ke halaman masuk dulu. */
+function arahkanKeMasuk() {
+    toast('Silakan masuk atau daftar akun tamu dulu untuk memesan kamar.');
+    setTimeout(() => location.assign(`/masuk?kembali=${encodeURIComponent('/#tipe-kamar')}`), 900);
+}
+
+function bolehPesan() {
+    const akun = document.body.dataset.akun;
+
+    if (akun === 'tamu') {
+        return true;
+    }
+
+    if (akun === 'staf') {
+        toast('Akun petugas tidak bisa memesan dari sini. Buat reservasi lewat Panel Admin › Reservasi.', 'error');
+    } else {
+        arahkanKeMasuk();
+    }
+
+    return false;
+}
+
 async function mulaiPesan(tipeId) {
+    if (!bolehPesan()) {
+        return;
+    }
+
     const form = $('#form-cari');
     let { tgl_checkin, tgl_checkout } = nilaiPencarian();
 
@@ -237,7 +257,7 @@ function bukaModal() {
         (new Date(tgl_checkout) - new Date(tgl_checkin)) / 86400000
     );
 
-    $('#booking-judul').textContent = 'Data tamu';
+    $('#booking-judul').textContent = 'Konfirmasi pesanan';
 
     $('#booking-ringkasan').innerHTML = `
         <div class="flex items-center justify-between">
@@ -265,15 +285,14 @@ async function kirimPesanan(event) {
     const form = event.currentTarget;
     bersihkanError(form);
 
-    const data = Object.fromEntries(new FormData(form));
     const { tipe, kamarId, tgl_checkin, tgl_checkout } = state.pesanan;
     const tombol = $('button[type="submit"]', form);
 
     try {
+        // Data pemesan diambil server dari akun yang login; cukup kirim tanggal & kamar.
         const reservasi = await denganLoading(tombol, async () => {
             return (
                 await api.post('/booking', {
-                    ...data,
                     tgl_checkin,
                     tgl_checkout,
                     kamar_ids: [kamarId],
@@ -286,8 +305,90 @@ async function kirimPesanan(event) {
         $('#booking-kode').textContent = reservasi.kode_booking;
         $('#booking-total').textContent =
             `${tipe.nama_tipe} · Total ${formatRupiah(reservasi.total_harga)}`;
+        $('#booking-dp').textContent = formatRupiah(reservasi.minimal_dp ?? reservasi.total_harga / 2);
+        $('#booking-batas').textContent = reservasi.batas_bayar ? formatWaktu(reservasi.batas_bayar) : '24 jam';
+        $('#booking-bayar').href = `/tamu/dashboard?bayar=${encodeURIComponent(reservasi.kode_booking)}`;
     } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            $('#modal-booking').close();
+
+            return arahkanKeMasuk(); // sesi habis
+        }
+
         tampilkanError(form, error);
+    }
+}
+
+/* ---------- Cek reservasi (publik, pakai kode booking + NIK) ---------- */
+
+const WARNA_STATUS = {
+    menunggu: 'bg-amber-100 text-amber-800',
+    dikonfirmasi: 'bg-sky-100 text-sky-800',
+    checkin: 'bg-emerald-100 text-emerald-800',
+    selesai: 'bg-stone-200 text-stone-700',
+    batal: 'bg-red-100 text-red-700',
+};
+
+function bukaCek() {
+    const form = $('#form-cek');
+    form.reset();
+    bersihkanError(form);
+    $('#cek-hasil').hidden = true;
+    $('#modal-cek').showModal();
+}
+
+async function kirimCek(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    bersihkanError(form);
+
+    const kode = form.kode.value.trim().toUpperCase();
+    const nik = form.nik.value.trim();
+
+    if (!kode || !nik) {
+        return tampilkanError(form, new ApiError(422, {
+            message: 'Lengkapi data.',
+            errors: {
+                ...(kode ? {} : { kode: ['Kode booking wajib diisi.'] }),
+                ...(nik ? {} : { nik: ['NIK wajib diisi.'] }),
+            },
+        }));
+    }
+
+    const hasil = $('#cek-hasil');
+
+    try {
+        const { data: r } = await denganLoading($('button[type="submit"]', form), () =>
+            api.get(`/booking/${encodeURIComponent(kode)}`, { nik })
+        );
+        const tanggal = (iso) => formatTanggal(iso, { day: '2-digit', month: 'short', year: 'numeric' });
+        const kamar = (r.kamar ?? [])
+            .map((d) => `<span class="chip">${escapeHtml(d.kamar?.tipe_kamar?.nama_tipe ?? 'Kamar')} · ${escapeHtml(d.kamar?.nomor_kamar ?? '-')}</span>`)
+            .join('');
+
+        hasil.innerHTML = `
+            <div class="rounded-xl bg-white p-4 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="judul text-base">${escapeHtml(r.kode_booking)}</span>
+                    <span class="flex gap-1.5">
+                        <span class="badge ${WARNA_STATUS[r.status.value] ?? ''}">${escapeHtml(r.status.label)}</span>
+                        <span class="badge">${escapeHtml(r.status_pembayaran.label)}</span>
+                    </span>
+                </div>
+                <p class="mt-1 text-redam">${tanggal(r.tgl_checkin)} – ${tanggal(r.tgl_checkout)} · ${r.jumlah_malam} malam</p>
+                <div class="mt-2 flex flex-wrap gap-1.5">${kamar}</div>
+                <p class="mt-2 font-semibold">${formatRupiah(r.total_harga)}</p>
+            </div>`;
+        hasil.hidden = false;
+    } catch (error) {
+        hasil.hidden = false;
+        hasil.innerHTML = `<p class="rounded-xl bg-red-50 p-3 text-xs text-red-700">${
+            error.status === 404
+                ? 'Reservasi tidak ditemukan. Periksa kembali kode booking dan NIK.'
+                : error.status === 429
+                    ? 'Terlalu banyak percobaan. Coba lagi dalam 1 menit.'
+                    : escapeHtml(error.message)
+        }</p>`;
     }
 }
 
@@ -535,18 +636,12 @@ export function initLanding() {
         }
     });
 
+    // Tombol tutup menutup dialog tempat ia berada (modal booking atau modal cek reservasi).
     $$('[data-tutup]').forEach((el) =>
-        el.addEventListener('click', () => $('#modal-booking').close())
+        el.addEventListener('click', () => el.closest('dialog')?.close())
     );
 
-    const tombolMenu = $('#tombol-menu');
-
-    tombolMenu?.addEventListener('click', () => {
-        const menu = $('#menu-mobile');
-
-        menu.hidden = !menu.hidden;
-        menu.classList.toggle('hidden', menu.hidden);
-
-        tombolMenu.setAttribute('aria-expanded', String(!menu.hidden));
-    });
+    $('#tombol-cek')?.addEventListener('click', bukaCek);
+    $('#form-cek')?.addEventListener('submit', kirimCek);
+    // Menu mobile (#tombol-menu) diatur di app.js agar berfungsi di semua halaman publik.
 }

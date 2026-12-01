@@ -19,7 +19,7 @@
                 </p>
                 <div class="mt-6 flex flex-wrap gap-2">
                     <a href="#tipe-kamar" class="btn-emas">Lihat Kamar</a>
-                    <a href="#form-cari" class="btn-garis-terang">Cek Reservasi</a>
+                    <button type="button" id="tombol-cek" class="btn-garis-terang">Cek Reservasi</button>
                 </div>
             </div>
 
@@ -95,7 +95,7 @@
     <section class="mt-4 grid grid-cols-2 gap-3 md:mt-24 md:grid-cols-4">
         @foreach ([
             ['Tipe Kamar Lengkap', 'Harga dan kapasitas terlihat jelas sebelum memesan.'],
-            ['Konfirmasi Cepat', 'Kode booking langsung terbit setelah data dikirim.'],
+            ['Konfirmasi Cepat', 'Kode booking langsung terbit, terkonfirmasi setelah DP diterima.'],
             ['Bayar Mudah', 'Pembayaran dicatat dan dipantau oleh resepsionis.'],
             ['Fasilitas Dasar', 'Wi-Fi, AC, dan sarapan tersedia di tiap kamar.'],
         ] as [$judul, $isi])
@@ -190,8 +190,8 @@
         <div class="mt-6 grid gap-4 text-left md:grid-cols-3">
             @foreach ([
                 ['01', 'Pilih kamar', 'Tentukan tanggal dan tipe kamar yang kamu inginkan.'],
-                ['02', 'Isi data diri', 'Masukkan nama, NIK 16 digit, dan nomor HP tamu.'],
-                ['03', 'Terima kode booking', 'Simpan kode booking dan tunjukkan saat check-in.'],
+                ['02', 'Masuk & konfirmasi', 'Masuk atau daftar akun tamu (nama, NIK, no. HP), lalu konfirmasi pesanan.'],
+                ['03', 'Bayar DP & terkonfirmasi', 'Dalam 24 jam bayar DP minimal 50% via transfer/QRIS dan upload buktinya. Setelah diterima resepsionis, reservasi otomatis terkonfirmasi. Lunasi sisanya paling lambat saat check-in.'],
             ] as [$nomor, $judul, $isi])
                 <div class="kartu p-5" data-reveal data-tilt>
                     <span class="judul text-xl text-emas">{{ $nomor }}</span>
@@ -268,4 +268,29 @@
 
 @push('modal')
     @include('partials.modal-booking')
+
+    {{-- Cek reservasi publik: GET /api/v1/booking/{kode}?nik=... --}}
+    <dialog id="modal-cek" class="m-auto w-[min(28rem,calc(100%-2rem))] rounded-3xl bg-krem p-0 text-tinta backdrop:bg-tinta/60">
+        <form id="form-cek" class="p-6" novalidate>
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="eyebrow">Reservasi</p>
+                    <h2 class="judul mt-1 text-2xl">Cek reservasi</h2>
+                </div>
+                <button type="button" data-tutup class="text-redam hover:text-tinta" aria-label="Tutup">✕</button>
+            </div>
+            <div class="mt-4 grid gap-3">
+                <div>
+                    <label class="label" for="c-kode">Kode booking</label>
+                    <input class="input uppercase" id="c-kode" name="kode" placeholder="BK-0001" autocomplete="off">
+                </div>
+                <div>
+                    <label class="label" for="c-nik">NIK pemesan</label>
+                    <input class="input" id="c-nik" name="nik" inputmode="numeric" maxlength="16" placeholder="16 digit">
+                </div>
+            </div>
+            <button type="submit" class="btn-gelap mt-5 w-full">Cek</button>
+            <div id="cek-hasil" class="mt-4" hidden></div>
+        </form>
+    </dialog>
 @endpush

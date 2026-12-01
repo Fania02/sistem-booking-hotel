@@ -4,6 +4,9 @@ import { escapeHtml } from './format';
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+/** True bila yang login admin (bukan resepsionis). Hak akses sebenarnya tetap dicek di server. */
+export const adalahAdmin = () => document.body.dataset.peran === 'admin';
+
 export function toast(pesan, jenis = 'sukses') {
     const wadah = $('#toast-wadah');
 

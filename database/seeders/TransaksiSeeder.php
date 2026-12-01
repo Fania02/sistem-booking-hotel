@@ -50,12 +50,33 @@ class TransaksiSeeder extends Seeder
         $multiKamar = $this->buatReservasi('BK-0006', '3578011234560006', ['301', '302'], $hariIni->copy()->addDays(10), 2,
             StatusReservasi::Dikonfirmasi, StatusPembayaran::Dp, SumberReservasi::Online, null);
 
+        // --- Data khusus skenario demo (tanggal selalu relatif terhadap hari ini) ---
+
+        // BK-0007: check-in HARI INI, sudah DP 50%. Untuk demo aturan "check-in wajib lunas":
+        // check-in ditolak → catat pelunasan tunai → check-in berhasil.
+        $this->buatReservasi('BK-0007', '3374011234560002', ['103'], $hariIni->copy(), 2,
+            StatusReservasi::Dikonfirmasi, StatusPembayaran::Dp, SumberReservasi::WalkIn, $resepsionisId);
+
+        // BK-0008: booking online yang TIDAK dibayar dan sudah lewat batas bayar 24 jam.
+        // Saat aplikasi pertama kali dibuka, reservasi ini otomatis menjadi batal.
+        $kedaluwarsa = $this->buatReservasi('BK-0008', '3471011234560005', ['203'], $hariIni->copy()->addDays(5), 2,
+            StatusReservasi::Menunggu, StatusPembayaran::BelumBayar, SumberReservasi::Online, null,
+            batasBayar: now()->subHour());
+        $kedaluwarsa->forceFill(['created_at' => now()->subHours(25)])->saveQuietly();
+
+        // BK-0009: booking online milik Budi (akun tamu demo) yang belum dibayar, batas bayar masih berjalan.
+        // Untuk demo tamu: upload bukti DP → resepsionis menerima → otomatis terkonfirmasi.
+        $this->buatReservasi('BK-0009', '3374011234560001', ['104'], $hariIni->copy()->addDays(6), 2,
+            StatusReservasi::Menunggu, StatusPembayaran::BelumBayar, SumberReservasi::Online, null,
+            batasBayar: now()->addHours(20));
+
         $this->bayar('BK-0001', 1.0, 'transfer', 'bukti/BK-0001.jpg', $hariIni->copy()->subDays(3), 'diterima', $resepsionisId, 'Lunas di muka');
         $this->bayar('BK-0002', 0.5, 'transfer', 'bukti/BK-0002.jpg', $hariIni->copy()->subDay(), 'diterima', $resepsionisId, 'DP 50%');
         $this->bayar('BK-0003', 0.5, 'qris', 'bukti/BK-0003.jpg', $hariIni, 'menunggu_verifikasi', null, 'Menunggu dicek resepsionis');
         $this->bayar('BK-0004', 0.5, 'transfer', 'bukti/BK-0004-dp.jpg', $hariIni->copy()->subDays(14), 'diterima', $resepsionisId, 'DP 50%');
         $this->bayar('BK-0004', 0.5, 'tunai', null, $hariIni->copy()->subDays(10), 'diterima', $resepsionisId, 'Pelunasan saat check-in');
         $this->bayar('BK-0006', 0.5, 'transfer', 'bukti/BK-0006.jpg', $hariIni->copy()->subDays(2), 'diterima', $adminId, 'DP 50%');
+        $this->bayar('BK-0007', 0.5, 'tunai', null, $hariIni->copy()->subDays(3), 'diterima', $resepsionisId, 'DP 50% di resepsionis');
 
         Pembatalan::query()->create([
             'reservasi_id' => $dibatalkan->getKey(),
@@ -92,6 +113,7 @@ class TransaksiSeeder extends Seeder
         StatusPembayaran $statusPembayaran,
         SumberReservasi $sumber,
         ?int $petugasId,
+        ?Carbon $batasBayar = null,
     ): Reservasi {
         $reservasi = Reservasi::query()->firstOrCreate(['kode_booking' => $kode], [
             'tamu_id' => Tamu::query()->where('nik', $nik)->value('id'),
@@ -101,6 +123,7 @@ class TransaksiSeeder extends Seeder
             'sumber' => $sumber,
             'dibuat_oleh' => $petugasId,
             'status' => $status,
+            'batas_bayar' => $batasBayar,
         ]);
 
         if (! $reservasi->detail()->exists()) {

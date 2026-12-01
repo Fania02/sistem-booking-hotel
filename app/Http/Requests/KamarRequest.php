@@ -22,7 +22,8 @@ class KamarRequest extends FormRequest
             'tipe_kamar_id' => ['required', 'integer', Rule::exists('tipe_kamar', 'id')->whereNull('deleted_at')],
             'nomor_kamar' => [
                 'required', 'string', 'max:10',
-                Rule::unique('kamar', 'nomor_kamar')->ignore($this->route('kamar')),
+                // Kamar yang sudah dihapus tidak dihitung; nomornya bisa dipakai lagi (dipulihkan di KamarController::store).
+                Rule::unique('kamar', 'nomor_kamar')->ignore($this->route('kamar'))->whereNull('deleted_at'),
             ],
             'lantai' => ['required', 'integer', 'min:0', 'max:100'],
             'status' => ['required', Rule::enum(StatusKamar::class)],

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\StatusPembayaran;
+use App\Enums\StatusReservasi;
 use App\Enums\StatusVerifikasi;
 use App\Models\Pembayaran;
 use App\Models\Reservasi;
@@ -30,9 +31,12 @@ class PembayaranService
             }
 
             $jumlah = round((float) $data['jumlah_bayar'], 2);
-            $this->pastikanTidakMelebihiTagihan($reservasi, $jumlah);
-
             $olehPetugas = $pencatat->adalahStaf();
+
+            // Untuk kiriman tamu, bukti yang masih menunggu verifikasi ikut dihitung,
+            // supaya dua bukti berturut-turut tidak melebihi tagihan (lalu gagal saat diverifikasi).
+            $this->pastikanTidakMelebihiTagihan($reservasi, $jumlah, hitungMenunggu: ! $olehPetugas);
+            $this->pastikanMemenuhiDp($reservasi, $jumlah);
             $bukti = $data['bukti_bayar'] ?? null;
 
             $pembayaran = $reservasi->pembayaran()->create([
@@ -99,6 +103,7 @@ class PembayaranService
 
     /**
      * Menyelaraskan status pembayaran reservasi: belum bayar, DP, atau lunas.
+     * Reservasi yang masih menunggu otomatis terkonfirmasi begitu DP minimal diterima.
      */
     public function sinkronkanStatus(Reservasi $reservasi): void
     {
@@ -109,12 +114,49 @@ class PembayaranService
             $dibayar >= (float) $reservasi->total_harga => StatusPembayaran::Lunas,
             default => StatusPembayaran::Dp,
         };
+
+        if ($reservasi->status === StatusReservasi::Menunggu
+            && $reservasi->status_pembayaran !== StatusPembayaran::BelumBayar
+            && $dibayar >= $reservasi->minimalDp()) {
+            $reservasi->status = StatusReservasi::Dikonfirmasi;
+        }
+
         $reservasi->save();
     }
 
-    private function pastikanTidakMelebihiTagihan(Reservasi $reservasi, float $jumlah): void
+    /**
+     * Selama reservasi belum terkonfirmasi, pembayaran pertama minimal sebesar DP
+     * (bukti yang sedang menunggu verifikasi ikut dihitung).
+     */
+    private function pastikanMemenuhiDp(Reservasi $reservasi, float $jumlah): void
+    {
+        if ($reservasi->status !== StatusReservasi::Menunggu) {
+            return;
+        }
+
+        $sudah = (float) $reservasi->pembayaran()
+            ->whereIn('status', [StatusVerifikasi::Diterima->value, StatusVerifikasi::MenungguVerifikasi->value])
+            ->sum('jumlah_bayar');
+        $minimal = $reservasi->minimalDp();
+
+        if ($sudah + $jumlah < $minimal) {
+            $persen = (int) config('pembayaran.minimal_dp_persen', 50);
+            $format = number_format($minimal - $sudah, 0, ',', '.');
+
+            throw ValidationException::withMessages([
+                'jumlah_bayar' => "Pembayaran pertama minimal DP {$persen}% (Rp{$format}).",
+            ]);
+        }
+    }
+
+    private function pastikanTidakMelebihiTagihan(Reservasi $reservasi, float $jumlah, bool $hitungMenunggu = false): void
     {
         $sisa = $this->sisaTagihan($reservasi);
+
+        if ($hitungMenunggu) {
+            $menunggu = (float) $reservasi->pembayaran()->where('status', StatusVerifikasi::MenungguVerifikasi->value)->sum('jumlah_bayar');
+            $sisa = max(0.0, round($sisa - $menunggu, 2));
+        }
 
         if ($jumlah > $sisa) {
             $format = number_format($sisa, 0, ',', '.');
