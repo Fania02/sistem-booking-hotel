@@ -127,7 +127,7 @@
             </div>
             <button type="button" id="tipe-semua" class="text-xs font-semibold hover:text-emas-tua" hidden>Lihat semua →</button>
         </div>
-        <div id="tipe-daftar" class="mt-6 grid gap-4 md:grid-cols-3">
+        <div id="tipe-daftar" class="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
             @foreach (range(1, 3) as $i)
                 <div class="kartu h-72 animate-pulse"></div>
             @endforeach
