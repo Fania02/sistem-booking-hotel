@@ -9,11 +9,12 @@ use App\Models\TipeKamar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 
 class TipeKamarController extends Controller
 {
     /**
-     * Daftar tipe kamar beserta fasilitasnya (publik, untuk dropdown dan halaman depan).
+     * Daftar tipe kamar beserta rincian dan fasilitasnya (publik, untuk dropdown dan halaman depan).
      */
     public function index(): AnonymousResourceCollection
     {
@@ -31,8 +32,8 @@ class TipeKamarController extends Controller
     {
         $data = $request->validated();
 
-        $tipe = TipeKamar::query()->create($data);
-        $tipe->fasilitas()->sync($data['fasilitas_ids'] ?? []);
+        $tipe = TipeKamar::query()->create(Arr::except($data, ['fasilitas', 'fasilitas_ids']));
+        $tipe->fasilitas()->sync($this->dataFasilitas($data) ?? []);
 
         return (new TipeKamarResource($tipe->load('fasilitas')))->response()->setStatusCode(Response::HTTP_CREATED);
     }
@@ -41,10 +42,12 @@ class TipeKamarController extends Controller
     {
         $data = $request->validated();
 
-        $tipeKamar->update($data);
+        $tipeKamar->update(Arr::except($data, ['fasilitas', 'fasilitas_ids']));
 
-        if (array_key_exists('fasilitas_ids', $data)) {
-            $tipeKamar->fasilitas()->sync($data['fasilitas_ids'] ?? []);
+        $fasilitas = $this->dataFasilitas($data);
+
+        if ($fasilitas !== null) {
+            $tipeKamar->fasilitas()->sync($fasilitas);
         }
 
         return new TipeKamarResource($tipeKamar->load('fasilitas'));
@@ -61,5 +64,27 @@ class TipeKamarController extends Controller
         $tipeKamar->delete();
 
         return response()->json(null, Response::HTTP_NO_CONTENT);
+    }
+
+    /**
+     * Data untuk sync(). "fasilitas" (dengan keterangan) diutamakan; "fasilitas_ids" tetap didukung
+     * dan tidak menghapus keterangan fasilitas yang sudah ada. Null berarti fasilitas tidak diubah.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, mixed>|null
+     */
+    private function dataFasilitas(array $data): ?array
+    {
+        if (array_key_exists('fasilitas', $data)) {
+            return collect($data['fasilitas'] ?? [])
+                ->mapWithKeys(fn (array $item) => [(int) $item['id'] => ['keterangan' => $item['keterangan'] ?? null]])
+                ->all();
+        }
+
+        if (array_key_exists('fasilitas_ids', $data)) {
+            return $data['fasilitas_ids'] ?? [];
+        }
+
+        return null;
     }
 }

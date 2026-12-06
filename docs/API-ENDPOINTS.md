@@ -63,15 +63,33 @@ Tidak ditemukan: 404. Tidak boleh dihapus karena masih dipakai: 409 `{ "message"
 ## Tipe kamar & fasilitas
 | Method | URL | Keterangan |
 |---|---|---|
-| GET | /tipe-kamar | Publik. Beserta daftar `fasilitas` |
+| GET | /tipe-kamar | Publik. Beserta rincian (`luas_m2`, `jenis_kasur`, `pemandangan`), `fasilitas`, dan `fasilitas_per_kategori` |
 | GET | /tipe-kamar/{id} | Publik |
-| POST | /tipe-kamar | (admin) `nama_tipe` (unik, maks 50), `harga_per_malam` (>= 0), `kapasitas` (1-20), `deskripsi`, `fasilitas_ids` (array id) |
-| PUT/PATCH | /tipe-kamar/{id} | (admin) Field sama. `fasilitas_ids` menggantikan seluruh fasilitas lama; jika tidak dikirim, fasilitas tidak berubah |
+| POST | /tipe-kamar | (admin) `nama_tipe` (unik, maks 50), `harga_per_malam` (>= 0), `kapasitas` (1-20), `luas_m2` (opsional, 1-1000), `jenis_kasur` (opsional, maks 50, mis. "1 King"), `pemandangan` (opsional, maks 50), `deskripsi`, dan fasilitas: `fasilitas` = `[{ "id": 4, "keterangan": "2 orang" }]` (keterangan opsional, maks 50) **atau** cara lama `fasilitas_ids` (array id tanpa keterangan) |
+| PUT/PATCH | /tipe-kamar/{id} | (admin) Field sama. `fasilitas` atau `fasilitas_ids` menggantikan seluruh fasilitas lama; jika tidak dikirim, fasilitas tidak berubah. `fasilitas_ids` tidak menghapus keterangan fasilitas yang tetap dipilih |
 | DELETE | /tipe-kamar/{id} | (admin) 409 bila masih dipakai kamar |
-| GET | /fasilitas | Publik. Ada `jumlah_tipe_kamar` |
-| POST | /fasilitas | (admin) `nama` (unik, maks 50) |
-| PUT/PATCH | /fasilitas/{id} | (admin) |
+| GET | /fasilitas | Publik. Ada `kategori` dan `jumlah_tipe_kamar`. Filter: `kategori` (mis. `?kategori=umum` untuk bagian "Fasilitas Hotel") |
+| POST | /fasilitas | (admin) `nama` (unik, maks 50), `kategori` (opsional, default `kamar`) |
+| PUT/PATCH | /fasilitas/{id} | (admin) Bila diubah menjadi `umum`, otomatis dilepas dari semua tipe kamar |
 | DELETE | /fasilitas/{id} | (admin) Otomatis dilepas dari semua tipe kamar |
+
+**Kategori fasilitas** (`kategori` dikirim sebagai `{ "value": "...", "label": "..." }`):
+| value | label | Contoh | Dipasang ke tipe kamar? |
+|---|---|---|---|
+| `umum` | Fasilitas hotel | Kolam renang, gym, restoran, parkir | Tidak, berlaku untuk semua tamu (dipasang → 422 `fasilitas`) |
+| `kamar` | Fasilitas kamar | AC, TV, Wi-Fi, balkon | Ya |
+| `makanan` | Termasuk makanan | Sarapan, welcome drink, dessert | Ya, porsi di `keterangan` |
+| `layanan` | Layanan | Spa, late check-out | Ya |
+
+Contoh `fasilitas_per_kategori` (siap tampil di kartu kamar, tiap item punya `teks`):
+```json
+"fasilitas_per_kategori": {
+  "kamar":   [{ "id": 2, "nama": "AC", "keterangan": null, "teks": "AC" }],
+  "makanan": [{ "id": 9, "nama": "Sarapan", "keterangan": "2 orang", "teks": "Sarapan (2 orang)" }],
+  "layanan": []
+}
+```
+Tiap item `fasilitas` pada tipe kamar juga punya `kategori` dan `keterangan`.
 
 ## Akun petugas (admin saja)
 | Method | URL | Keterangan |
