@@ -17,6 +17,9 @@ class FasilitasResource extends JsonResource
         return [
             'id' => $this->id,
             'nama' => $this->nama,
+            'kategori' => $this->kategori ? ['value' => $this->kategori->value, 'label' => $this->kategori->label()] : null,
+            // Hanya ada bila dimuat lewat tipe kamar, mis. "2 orang".
+            'keterangan' => $this->whenPivotLoaded('fasilitas_tipe_kamar', fn () => $this->pivot->keterangan),
             'jumlah_tipe_kamar' => $this->whenCounted('tipeKamar'),
         ];
     }

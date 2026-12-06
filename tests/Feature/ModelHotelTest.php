@@ -23,6 +23,7 @@ function buatBooking(Kamar $kamar, string $masuk, string $keluar, StatusReservas
         'tgl_checkout' => $keluar,
         'status' => $status,
     ]);
+
     $reservasi->tambahKamar($kamar);
 
     return $reservasi;
@@ -40,7 +41,10 @@ it('membuat kode booking otomatis dari id', function () {
 it('menghitung subtotal dan total dari harga tipe kamar kali jumlah malam', function () {
     $tipe = TipeKamar::factory()->create(['harga_per_malam' => 400000]);
     $kamar = Kamar::factory()->create(['tipe_kamar_id' => $tipe->id]);
-    $reservasi = Reservasi::factory()->create(['tgl_checkin' => '2026-12-01', 'tgl_checkout' => '2026-12-04']);
+    $reservasi = Reservasi::factory()->create([
+        'tgl_checkin' => '2026-12-01',
+        'tgl_checkout' => '2026-12-04',
+    ]);
 
     $reservasi->tambahKamar($kamar);
     $reservasi->hitungUlangTotal();
@@ -52,7 +56,10 @@ it('menghitung subtotal dan total dari harga tipe kamar kali jumlah malam', func
 it('menyimpan harga saat booking sehingga tidak ikut berubah jika harga tipe diubah', function () {
     $tipe = TipeKamar::factory()->create(['harga_per_malam' => 400000]);
     $kamar = Kamar::factory()->create(['tipe_kamar_id' => $tipe->id]);
-    $reservasi = Reservasi::factory()->create(['tgl_checkin' => '2026-12-01', 'tgl_checkout' => '2026-12-02']);
+    $reservasi = Reservasi::factory()->create([
+        'tgl_checkin' => '2026-12-01',
+        'tgl_checkout' => '2026-12-02',
+    ]);
 
     $detail = $reservasi->tambahKamar($kamar);
     $tipe->update(['harga_per_malam' => 999000]);
@@ -62,9 +69,11 @@ it('menyimpan harga saat booking sehingga tidak ikut berubah jika harga tipe diu
 
 it('menganggap kamar tidak tersedia jika tanggalnya bentrok dengan reservasi aktif', function () {
     $kamar = Kamar::factory()->create();
+
     buatBooking($kamar, '2026-12-10', '2026-12-13');
 
-    $tersedia = fn (string $masuk, string $keluar): bool => Kamar::tersedia($masuk, $keluar)->whereKey($kamar->id)->exists();
+    $tersedia = fn (string $masuk, string $keluar): bool =>
+        Kamar::tersedia($masuk, $keluar)->whereKey($kamar->id)->exists();
 
     expect($tersedia('2026-12-11', '2026-12-12'))->toBeFalse()
         ->and($tersedia('2026-12-08', '2026-12-11'))->toBeFalse()
@@ -76,6 +85,7 @@ it('menganggap kamar tidak tersedia jika tanggalnya bentrok dengan reservasi akt
 
 it('tidak menganggap reservasi batal atau selesai memblokir kamar', function () {
     $kamar = Kamar::factory()->create();
+
     buatBooking($kamar, '2026-12-10', '2026-12-13', StatusReservasi::Batal);
     buatBooking($kamar, '2026-12-10', '2026-12-13', StatusReservasi::Selesai);
 
@@ -101,6 +111,7 @@ it('menghubungkan reservasi dengan tamu dan kamar', function () {
     $tamu = Tamu::factory()->create();
     $kamar = Kamar::factory()->create();
     $reservasi = Reservasi::factory()->create(['tamu_id' => $tamu->id]);
+
     $reservasi->tambahKamar($kamar);
 
     expect($reservasi->tamu->is($tamu))->toBeTrue()
@@ -138,14 +149,24 @@ it('mengisi data contoh lewat seeder dan aman dijalankan berulang', function () 
         ->and(Kamar::count())->toBe(13)
         ->and(Tamu::count())->toBe(6)
         ->and(Reservasi::count())->toBe(9)
-        ->and(Reservasi::orderBy('id')->pluck('kode_booking')->all())->toBe(['BK-0001', 'BK-0002', 'BK-0003', 'BK-0004', 'BK-0005', 'BK-0006', 'BK-0007', 'BK-0008', 'BK-0009'])
+        ->and(Reservasi::orderBy('id')->pluck('kode_booking')->all())->toBe([
+            'BK-0001',
+            'BK-0002',
+            'BK-0003',
+            'BK-0004',
+            'BK-0005',
+            'BK-0006',
+            'BK-0007',
+            'BK-0008',
+            'BK-0009',
+        ])
         ->and(Reservasi::where('kode_booking', 'BK-0001')->first()->total_harga)->toBe('1050000.00')
         ->and(Reservasi::where('kode_booking', 'BK-0003')->first()->total_harga)->toBe('1900000.00')
         ->and(Reservasi::where('kode_booking', 'BK-0006')->first()->detail()->count())->toBe(2)
         ->and(User::count())->toBe(4)
         ->and(User::where('email', 'admin@royalhotel.test')->value('role'))->toBe(Peran::Admin)
         ->and(Tamu::where('nik', '3374011234560001')->first()->user_id)->not->toBeNull()
-        ->and(Fasilitas::count())->toBe(6)
+        ->and(Fasilitas::count())->toBe(16)
         ->and(Pembayaran::count())->toBe(7)
         ->and(Pembatalan::count())->toBe(2);
 });
