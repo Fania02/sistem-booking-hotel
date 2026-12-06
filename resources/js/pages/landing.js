@@ -4,7 +4,7 @@ import { fotoKamar } from '../lib/foto';
 import { segarkanReveal } from '../lib/gerak';
 import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
 
-const JUMLAH_AWAL = 3;
+const JUMLAH_AWAL = 4;
 
 const state = {
     tipe: [],
