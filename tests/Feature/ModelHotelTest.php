@@ -145,7 +145,7 @@ it('mengisi data contoh lewat seeder dan aman dijalankan berulang', function () 
         ->and(User::count())->toBe(4)
         ->and(User::where('email', 'admin@royalhotel.test')->value('role'))->toBe(Peran::Admin)
         ->and(Tamu::where('nik', '3374011234560001')->first()->user_id)->not->toBeNull()
-        ->and(Fasilitas::count())->toBe(6)
+        ->and(Fasilitas::count())->toBe(16)
         ->and(Pembayaran::count())->toBe(7)
         ->and(Pembatalan::count())->toBe(2);
 });

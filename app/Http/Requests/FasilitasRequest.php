@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\KategoriFasilitas;
 use App\Models\Fasilitas;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -23,6 +24,8 @@ class FasilitasRequest extends FormRequest
 
         return [
             'nama' => ['required', 'string', 'max:50', Rule::unique('fasilitas', 'nama')->ignore($fasilitas?->id)],
+            // Opsional; bila tidak dikirim saat menambah, dianggap fasilitas kamar.
+            'kategori' => ['sometimes', 'required', Rule::enum(KategoriFasilitas::class)],
         ];
     }
 }
