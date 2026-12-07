@@ -4,7 +4,7 @@ import { fotoKamar } from '../lib/foto';
 import { segarkanReveal } from '../lib/gerak';
 import { $, $$, bersihkanError, denganLoading, tampilkanError, toast } from '../lib/ui';
 
-const JUMLAH_AWAL = 3;
+const JUMLAH_AWAL = 4;
 
 const state = {
     tipe: [],
@@ -37,12 +37,15 @@ function kartuTipe(tipe, { tombol = 'Pesan', info = '' } = {}, index = 0) {
                 <h3 class="judul text-base">${escapeHtml(tipe.nama_tipe)}</h3>
                 <p class="mt-1 line-clamp-2 text-[11px] text-redam">${escapeHtml(info || tipe.deskripsi || '')}</p>
                 <div class="mt-3 flex flex-wrap gap-1.5">${chips}</div>
-                <div class="mt-4 flex items-center justify-between">
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
                     <p class="text-sm font-semibold">
                         ${formatRupiah(tipe.harga_per_malam)}
                         <span class="text-[10px] font-normal text-redam">/malam</span>
                     </p>
-                    <button type="button" class="btn-gelap !px-4 !py-2" data-pesan="${tipe.id}">${tombol}</button>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" class="btn-garis !px-3 !py-2" data-rincian="${escapeHtml(String(tipe.id))}">Rincian</button>
+                        <button type="button" class="btn-gelap !px-4 !py-2" data-pesan="${tipe.id}">${tombol}</button>
+                    </div>
                 </div>
             </div>
         </article>`;
@@ -176,6 +179,118 @@ function tampilkanHasil(cocok, { tgl_checkin, tgl_checkout, jumlah_tamu }) {
 
     segarkanReveal($('#hasil-daftar'));
     wadah.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------- Rincian tipe kamar ---------- */
+
+function initRincianKamar() {
+    const dialog = document.createElement('dialog');
+    dialog.id = 'modal-rincian-kamar';
+    dialog.className = 'm-auto max-h-[90vh] w-11/12 max-w-3xl overflow-y-auto rounded-3xl bg-krem p-0 text-tinta backdrop:bg-tinta/60';
+    dialog.setAttribute('aria-labelledby', 'rincian-judul');
+
+    dialog.innerHTML = `
+        <div class="relative">
+            <button type="button" id="rincian-tutup"
+                class="absolute right-4 top-4 z-10 grid size-10 place-items-center rounded-full bg-white text-tinta shadow"
+                aria-label="Tutup rincian">✕</button>
+            <div id="rincian-isi"></div>
+        </div>`;
+
+    document.body.append(dialog);
+    $('#rincian-tutup').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+    });
+}
+
+function bukaRincianKamar(tipeId) {
+    const tipe = state.tipe.find((t) => String(t.id) === String(tipeId));
+    if (!tipe) return toast('Tipe kamar tidak ditemukan.', 'error');
+
+    const teks = (nilai) => escapeHtml(String(nilai ?? 'Belum tersedia'));
+    const foto = fotoKamar(tipe.nama_tipe);
+    const kategori = {
+        kamar: 'Fasilitas kamar',
+        makanan: 'Makanan dan minuman',
+        layanan: 'Layanan',
+    };
+    const kelompok = tipe.fasilitas_per_kategori ?? {};
+    const daftarFasilitas = Object.entries(kategori)
+        .filter(([kunci]) => Array.isArray(kelompok[kunci]) && kelompok[kunci].length)
+        .map(([kunci, label]) => `
+            <div class="rounded-2xl border border-garis bg-white p-4">
+                <h3 class="mb-3 text-xs font-semibold">${teks(label)}</h3>
+                <div class="flex flex-wrap gap-2">
+                    ${kelompok[kunci].map((f) =>
+                        `<span class="chip">${teks(f.teks ?? f.nama)}</span>`
+                    ).join('')}
+                </div>
+            </div>`).join('');
+
+    const fasilitas = daftarFasilitas || ((tipe.fasilitas ?? []).length
+        ? `<div class="rounded-2xl border border-garis bg-white p-4 flex flex-wrap gap-2">
+            ${tipe.fasilitas.map((f) => `<span class="chip">${teks(f.nama)}</span>`).join('')}
+           </div>`
+        : '<p class="text-xs text-redam">Informasi fasilitas belum tersedia.</p>');
+
+    const spesifikasi = [
+        ['Kapasitas', tipe.kapasitas == null ? null : `${tipe.kapasitas} tamu`],
+        ['Luas kamar', tipe.luas_m2 == null ? null : `${tipe.luas_m2} m²`],
+        ['Jenis kasur', tipe.jenis_kasur],
+        ['Pemandangan', tipe.pemandangan],
+    ].map(([label, nilai]) => `
+        <div class="rounded-2xl border border-garis bg-white p-3 md:p-4">
+            <p class="eyebrow">${teks(label)}</p>
+            <p class="mt-1 text-sm font-semibold">${teks(nilai)}</p>
+        </div>`).join('');
+
+    $('#rincian-isi').innerHTML = `
+        <div class="relative overflow-hidden bg-kopi">
+            <img id="rincian-foto" src="${teks(foto.url)}"
+                data-cadangan="${escapeHtml(String(foto.cadangan ?? ''))}"
+                alt="Tipe kamar ${teks(tipe.nama_tipe)}"
+                class="h-60 w-full object-cover md:h-80">
+            <div class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-tinta/85 to-transparent p-6 pt-16 text-white">
+                <p class="eyebrow !text-pasir">Royal Hotel · Rincian kamar</p>
+                <h2 id="rincian-judul" class="judul mt-1 text-3xl md:text-4xl">${teks(tipe.nama_tipe)}</h2>
+            </div>
+        </div>
+        <div class="grid gap-6 p-5 md:p-7">
+            <div>
+                <p class="eyebrow">Tentang kamar</p>
+                <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-redam">${teks(tipe.deskripsi || 'Deskripsi belum tersedia.')}</p>
+            </div>
+            <div>
+                <h3 class="judul mb-3 text-xl">Spesifikasi kamar</h3>
+                <div class="grid grid-cols-2 gap-2">${spesifikasi}</div>
+            </div>
+            <div>
+                <h3 class="judul mb-3 text-xl">Fasilitas</h3>
+                <div class="grid gap-2">${fasilitas}</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-tinta p-4 text-white md:p-5">
+                <div>
+                    <p class="eyebrow !text-pasir">Harga per malam</p>
+                    <p class="judul mt-1 text-2xl text-emas">${tipe.harga_per_malam == null ? 'Belum tersedia' : formatRupiah(tipe.harga_per_malam)}</p>
+                    <p class="mt-1 text-[11px] text-white/65">Ketersediaan diperiksa saat memesan.</p>
+                </div>
+                <button type="button" class="btn-emas" data-pesan="${teks(tipe.id)}">Pesan kamar</button>
+            </div>
+        </div>`;
+
+    const gambar = $('#rincian-foto');
+    const gunakanCadangan = () => {
+        if (foto.cadangan && gambar.getAttribute('src') !== foto.cadangan) {
+            gambar.src = foto.cadangan;
+        }
+    };
+    gambar.addEventListener('error', gunakanCadangan, { once: true });
+    if (gambar.complete && gambar.naturalWidth === 0) gunakanCadangan();
+
+    const dialog = $('#modal-rincian-kamar');
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
 }
 
 /* ---------- Booking ---------- */
@@ -587,6 +702,7 @@ function initGaleriFasilitas() {
 /* ---------- Init ---------- */
 
 export function initLanding() {
+    initRincianKamar();
     muatTipe();
 
     try {
@@ -629,9 +745,17 @@ export function initLanding() {
     });
 
     document.addEventListener('click', (event) => {
+        const tombolRincian = event.target.closest('[data-rincian]');
+        if (tombolRincian) {
+            bukaRincianKamar(tombolRincian.dataset.rincian);
+            return;
+        }
+
         const tombolPesan = event.target.closest('[data-pesan]');
 
         if (tombolPesan) {
+            const dialogRincian = $('#modal-rincian-kamar');
+            if (dialogRincian?.open) dialogRincian.close();
             mulaiPesan(tombolPesan.dataset.pesan);
         }
     });
