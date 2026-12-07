@@ -115,7 +115,7 @@
             </div>
             <button type="button" id="hasil-tutup" class="text-xs font-medium text-redam hover:text-tinta">Tutup ✕</button>
         </div>
-        <div id="hasil-daftar" class="mt-5 grid gap-4 md:grid-cols-3"></div>
+        <div id="hasil-daftar" class="mt-5 grid gap-4 md:grid-cols-2"></div>
     </section>
 
     {{-- Tipe kamar --}}

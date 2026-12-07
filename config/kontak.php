@@ -1,23 +1,17 @@
 <?php
 
-/*
-| Data kontak hotel (tampil di bagian "Kontak" beranda).
-| ⚠ Isi di bawah hanya CONTOH. Ganti dengan data hotel yang sebenarnya.
-*/
 return [
-    'alamat' => 'Jl. Contoh Raya No. 123, Kota Anda, Indonesia',
-    'telepon' => '+62 21 5555 0123',
-    'whatsapp' => '6281234567890',          // format internasional tanpa + atau spasi
+    'alamat' => 'Jl. Jend. Ahmad Yani No. 200 (or 200A), Pabelan, Kartasura, Sukoharjo, Central Java',
+    'telepon' => '+62 822 2586 1926',
+    'whatsapp' => '6282225861926',         
     'email' => 'reservasi@royalhotel.test',
     'jam' => 'Resepsionis buka 24 jam',
 
-    // Kata kunci pencarian di Google Maps (nama hotel + kota, atau alamat lengkap / koordinat)
-    'maps_query' => 'Royal Hotel Jakarta',
+    'maps_query' => 'JPTK FKIP UNS',
 
-    // Kosongkan ('') untuk menyembunyikan ikonnya
     'sosmed' => [
-        'instagram' => 'https://instagram.com/royalhotel',
+        'instagram' => 'https://www.instagram.com/varshaluxon_24?fqnt=MXhyMXhoa3N6ZDhzbw==',
         'facebook' => 'https://facebook.com/royalhotel',
-        'tiktok' => 'https://tiktok.com/@royalhotel',
+        'tiktok' => 'https://www.tiktok.com/@mikroptik_uns?_r=1&_t=ZS-9C1PFufZTr6',
     ],
 ];

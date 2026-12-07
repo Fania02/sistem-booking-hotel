@@ -1,13 +1,5 @@
 <?php
 
-/*
-| Tujuan pembayaran yang ditampilkan ke tamu (lewat GET /api/v1/info-pembayaran).
-| ⚠ Isi di bawah hanya CONTOH. Ganti dengan rekening dan QRIS hotel yang sebenarnya,
-|   lalu ubah 'contoh' menjadi false.
-|
-| Gambar QRIS diletakkan di folder public/, misalnya public/images/pembayaran/qris.png,
-| lalu tulis jalurnya tanpa "public/" pada 'gambar'.
-*/
 return [
     'contoh' => true,
 
